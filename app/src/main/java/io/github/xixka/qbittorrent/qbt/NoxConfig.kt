@@ -44,13 +44,42 @@ object NoxConfig {
         File(configDir(context), "qBittorrent.conf")
 
     // Managed settings: values the app owns and re-applies on every start.
-    private const val KEY_WEBUI_ADDRESS = "WebUI\\Address"
-    private const val KEY_WEBUI_PORT = "WebUI\\Port"
-    private const val KEY_WEBUI_USERNAME = "WebUI\\Username"
-    private const val KEY_WEBUI_LOCAL_AUTH = "WebUI\\LocalHostAuth"
-    private const val KEY_WEBUI_HOST_VALIDATION = "WebUI\\HostHeaderValidation"
-    private const val KEY_WEBUI_PASSWORD = "WebUI\\Password_PBKDF2"
     private const val KEY_SAVE_PATH = "Session\\DefaultSavePath"
+
+    /*
+     * Where the engine keeps its WebUI settings. qBittorrent-Enhanced 5.3
+     * moved them out of [Preferences] (WebUI\Address, WebUI\Port, …) into a
+     * section of their own, [WebUI] (Address, Port, …). The engine relocates
+     * an existing install itself on its first start (config migration step
+     * 11) — but only once: afterwards it never reads the old lines again, so
+     * a patch that still wrote just those would stop reaching the engine (a
+     * port, password or LAN-access change made in the app would not apply).
+     * patchConfig therefore maintains BOTH forms while an old line exists
+     * (the migration carries an old line over its new counterpart, so it has
+     * to hold the current value) and always makes sure the [WebUI] lines
+     * exist.
+     */
+
+    /** INI section the WebUI settings live in since qBittorrent-Enhanced 5.3. */
+    private const val WEBUI_SECTION = "WebUI"
+
+    /** WebUI keys as bare names, i.e. as they appear inside [WEBUI_SECTION]. */
+    private const val KEY_WEBUI_ADDRESS = "Address"
+    private const val KEY_WEBUI_PORT = "Port"
+    private const val KEY_WEBUI_USERNAME = "Username"
+    private const val KEY_WEBUI_LOCAL_AUTH = "LocalHostAuth"
+    private const val KEY_WEBUI_HOST_VALIDATION = "HostHeaderValidation"
+    private const val KEY_WEBUI_PASSWORD = "Password_PBKDF2"
+
+    /**
+     * qBittorrent's settings migration level of a freshly seeded profile
+     * (MIGRATION_VERSION in the engine's src/app/upgrade.cpp). A seeded
+     * config is never empty, so the engine always takes the "existing
+     * install" start-up path and runs its pending migration steps; marking
+     * the profile as fully migrated keeps those from touching it. Bump it
+     * together with the bundled engine.
+     */
+    private const val MIGRATION_VERSION = 12
 
     /*
      * DHT bootstrap assist for networks with polluted DNS (China Mobile and
@@ -143,7 +172,7 @@ object NoxConfig {
     // a whitelist would silently turn the LAN login screen off again). The
     // key is still patched so configs written by the round-16 builds (which
     // enabled the bypass) self-heal back to password-only on the next start.
-    private const val KEY_WEBUI_WL_ENABLED = "WebUI\\AuthSubnetWhitelistEnabled"
+    private const val KEY_WEBUI_WL_ENABLED = "AuthSubnetWhitelistEnabled"
 
     /**
      * Makes sure the engine config exists and reflects the app-managed
@@ -211,20 +240,32 @@ object NoxConfig {
                 append(DHT_BOOTSTRAP_CN_FRIENDLY).append('\n')
                 append("\n[Core]\nAutoExitEnabled=false\n\n")
                 append("[LegalNotice]\nAccepted=true\n\n")
-                append("[Meta]\nMigrationVersion=8\n\n")
+                append("[Meta]\nMigrationVersion=").append(MIGRATION_VERSION).append("\n\n")
                 append("[Network]\n")
                 append("Cookies=\"\"\n\n")
                 append("[Preferences]\n")
-                append("WebUI\\Address=").append(address).append('\n')
-                append("WebUI\\HostHeaderValidation=false\n")
-                append("WebUI\\LocalHostAuth=false\n")
+                // Peer country resolution keeps the pre-5.3 default (on): the
+                // engine itself stores it for upgraded installs (migration
+                // step 10) because 5.3 flipped the built-in default to off — a
+                // profile marked as fully migrated would otherwise start
+                // without it and the peers tab would lose its country column.
+                append("Connection\\ResolvePeerCountries=true\n")
+                append("Connection\\PortRangeMin=6881\n")
+                append("Connection\\GlobalDLLimit=-1\n")
+                append("Connection\\GlobalUPLimit=-1\n")
+                // keep the memory footprint moderate on Android devices
+                append("Advanced\\socket_backlog_size=256\n\n")
+                append("[").append(WEBUI_SECTION).append("]\n")
+                append("$KEY_WEBUI_ADDRESS=").append(address).append('\n')
+                append("$KEY_WEBUI_HOST_VALIDATION=false\n")
+                append("$KEY_WEBUI_LOCAL_AUTH=false\n")
                 // QSettings serializes a QByteArray as `@ByteArray(<raw bytes
                 // as latin1 text>)` — NO base64 layer (qsettings.cpp:
                 // stringToVariant takes the chars between the parens
                 // literally). The engine's password QByteArray therefore
                 // IS the ASCII digest string `salt_b64:key_b64`, so the
                 // correct INI line is the digest itself inside the marker:
-                //   WebUI\Password_PBKDF2="@ByteArray(salt:key)"
+                //   Password_PBKDF2="@ByteArray(salt:key)"
                 // The quotes mirror what QSettings itself writes (the
                 // base64 padding '=' triggers iniEscapedString's
                 // needsQuotes) and are stripped transparently on read. An
@@ -233,17 +274,12 @@ object NoxConfig {
                 // separator, PBKDF2::verify() could never split it, and NO
                 // password (LAN browser login, app re-login after the
                 // hourly SID expiry) ever validated.
-                append("WebUI\\Password_PBKDF2=\"@ByteArray(")
+                append("$KEY_WEBUI_PASSWORD=\"@ByteArray(")
                 append(pbkdf2String(password))
                 append(")\"\n")
-                append("WebUI\\Port=").append(webUiPort).append('\n')
-                append("WebUI\\ServerDomains=*\n")
-                append("WebUI\\Username=").append(username).append('\n')
-                append("Connection\\PortRangeMin=6881\n")
-                append("Connection\\GlobalDLLimit=-1\n")
-                append("Connection\\GlobalUPLimit=-1\n")
-                // keep the memory footprint moderate on Android devices
-                append("Advanced\\socket_backlog_size=256\n\n")
+                append("$KEY_WEBUI_PORT=").append(webUiPort).append('\n')
+                append("ServerDomains=*\n")
+                append("$KEY_WEBUI_USERNAME=").append(username).append('\n')
             }
         )
     }
@@ -252,7 +288,9 @@ object NoxConfig {
      * Replaces the values of the app-managed keys in an existing config,
      * preserving every other line (and their order) as-is. INI sections
      * in qBittorrent.conf are flat: `<Section>\<Key>=value`, so a simple
-     * line-level rewrite is sufficient. Missing keys/sections are appended.
+     * line-level rewrite is sufficient (the WebUI keys are matched in both
+     * of their layouts, see [WEBUI_SECTION]). Missing keys/sections are
+     * appended.
      */
     private fun patchConfig(
         conf: File,
@@ -263,7 +301,7 @@ object NoxConfig {
         password: String,
     ) {
         val address = if (lanAccess) "*" else "127.0.0.1"
-        val desired = mutableMapOf(
+        val webuiManaged = mapOf(
             KEY_WEBUI_ADDRESS to address,
             KEY_WEBUI_PORT to webUiPort.toString(),
             KEY_WEBUI_USERNAME to username,
@@ -279,16 +317,34 @@ object NoxConfig {
             // goes inside `@ByteArray(...)` VERBATIM — QSettings performs no
             // base64 decoding of the marker's content (see writeDefaultConfig).
             KEY_WEBUI_PASSWORD to "\"@ByteArray(" + pbkdf2String(password) + ")\"",
-            KEY_SAVE_PATH to escapePath(savePath),
         )
+        val desired = mutableMapOf(KEY_SAVE_PATH to escapePath(savePath))
         val remaining = desired.toMutableMap()
+        // managed WebUI keys without a line in [WebUI], appended below
+        val webuiMissing = webuiManaged.keys.toMutableSet()
         var bootstrapMigrated = false
+        var section = ""
         val lines = conf.readLines().map { line ->
             var result = line
+            if (line.startsWith("[") && line.endsWith("]")) section = line.substring(1, line.length - 1)
             for ((key, value) in desired) {
                 if (line == "$key=" || line.startsWith("$key=")) {
                     result = "$key=$value"
                     remaining.remove(key)
+                    break
+                }
+            }
+            for ((key, value) in webuiManaged) {
+                // the pre-5.3 line (WebUI\Key, wherever it lives) or the
+                // current one (Key inside [WebUI]) — see WEBUI_SECTION
+                val legacyKey = "WebUI\\$key"
+                if (line == "$legacyKey=" || line.startsWith("$legacyKey=")) {
+                    result = "$legacyKey=$value"
+                    break
+                }
+                if (section == WEBUI_SECTION && (line == "$key=" || line.startsWith("$key="))) {
+                    result = "$key=$value"
+                    webuiMissing -= key
                     break
                 }
             }
@@ -333,21 +389,31 @@ object NoxConfig {
                 for (k in keys) lines.add("$k=${remaining.getValue(k)}")
             }
         }
+
+        // The [WebUI] form is what the engine reads: every managed key has to
+        // exist there. On a profile that still predates the move the engine's
+        // migration then replaces the appended value with the identical
+        // pre-5.3 line patched above.
+        if (webuiMissing.isNotEmpty()) {
+            if (lines.none { it == "[$WEBUI_SECTION]" }) {
+                lines.add("")
+                lines.add("[$WEBUI_SECTION]")
+            }
+            for (key in webuiMissing) lines.add("$key=${webuiManaged.getValue(key)}")
+        }
         conf.writeText(lines.joinToString("\n", postfix = "\n"))
     }
 
     /**
      * QSettings layout of qBittorrent.conf: the INI section is the PARENT
      * group of the key's first path component — `Session\…` keys live under
-     * [BitTorrent] and `WebUI\…` keys live under [Preferences], mirroring
-     * exactly how writeDefaultConfig lays them out. Deriving the section
-     * from the first component itself would append `Session\…` under a
-     * [Session] header, where the engine (reading the full key
-     * `Session\Session\…`) would never find it.
+     * [BitTorrent], mirroring exactly how writeDefaultConfig lays them out.
+     * Deriving the section from the first component itself would append
+     * `Session\…` under a [Session] header, where the engine (reading the
+     * full key `Session\Session\…`) would never find it.
      */
     private fun sectionOf(key: String): String = when (key.substringBefore('\\')) {
         "Session" -> "BitTorrent"
-        "WebUI" -> "Preferences"
         else -> key.substringBefore('\\')
     }
 

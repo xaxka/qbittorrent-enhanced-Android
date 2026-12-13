@@ -15,8 +15,8 @@ This project is licensed under the GNU AGPL-3.0 (see `LICENSE`).
 * **qBittorrent Enhanced Edition** — https://github.com/c0re100/qBittorrent-Enhanced-Edition
   (GPL) and **qBittorrent** — https://github.com/qbittorrent/qBittorrent (GPL):
   the `enhanced` flavor bundles a `qbittorrent-enhanced-nox` binary built from
-  the pinned source commit `44ee266a575600d04788623b6939e47443d27ed1`
-  (release-5.2.3.10) during CI. The client communicates with it over the
+  the pinned source commit `07dd446f6a654187c5e24f6156bc934b4c6b8110`
+  (release-5.3.1.10) during CI. The client communicates with it over the
   standard qBittorrent Web API v2. The launcher icon uses the **official
   qBittorrent logo** (`src/icons/qbittorrent-tray.svg` and the monochrome
   `qbittorrent-tray-dark.svg`, GPL) converted to Android vector drawables

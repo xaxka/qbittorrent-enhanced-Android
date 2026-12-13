@@ -24,7 +24,7 @@
 #   ANDROID_NDK_HOME / ANDROID_NDK_ROOT  NDK 路径（必填其一）
 #   ANDROID_PLATFORM    默认 android-24（Qt 6.8 最低支持 API 24）
 #   QT_VER / OPENSSL_VER / BOOST_VER / ZLIB_NG_VER
-#   QBT_REF / LT_REF    固定 commit SHA（QBT=release-5.2.3.10；LT=v2.0.14 tag）
+#   QBT_REF / LT_REF    固定 commit SHA（QBT=release-5.3.1.10；LT=v1.2.20 tag）
 #   NDK_CCACHE          如 "ccache" 则启用编译缓存（NDK 工具链原生支持）
 #
 # 各阶段幂等（以安装产物为标记），配合 actions/cache 可断点续跑。
@@ -41,8 +41,8 @@ OPENSSL_VER="${OPENSSL_VER:-3.5.1}"
 BOOST_VER="${BOOST_VER:-1.86.0}"
 ZLIB_NG_VER="${ZLIB_NG_VER:-2.3.3}"
 QBT_REPO="${QBT_REPO:-https://github.com/c0re100/qBittorrent-Enhanced-Edition.git}"
-# release-5.2.3.10 分支（qbittorrent-enhanced 上游 tag）
-QBT_REF="${QBT_REF:-44ee266a575600d04788623b6939e47443d27ed1}"
+# release-5.3.1.10 分支（qbittorrent-enhanced 上游 tag）
+QBT_REF="${QBT_REF:-07dd446f6a654187c5e24f6156bc934b4c6b8110}"
 LT_REPO="${LT_REPO:-https://github.com/arvidn/libtorrent.git}"
 # libtorrent v1.2.20（tag 固定到 commit）：不用 2.x —— 2.x 默认 mmap 磁盘
 # 存储，页缓存映射会让常驻内存膨胀；1.2 系列经典磁盘 I/O 内存占用平
@@ -551,12 +551,17 @@ build_qbittorrent() {
   # peer 黑白名单文件缺失噪声抑制（见 patch_qbt_android 头注释）
   patch_qbt_android "$src"
   rm -rf "$WORK_DIR/qbt"
+  # PLUGINS=OFF：关闭上游 5.3 起默认开启的 Lua 插件引擎。插件只能从引擎数据
+  # 目录的 plugins/*.lua 加载，而该目录是应用私有目录，WebUI / Web API 与 App
+  # 都没有安装入口，Android 上无法使用；关掉省去 Lua + LuaBridge 的编译与体积。
+  # 注意 nox 产物缓存 key 不含构建参数：只改这里的开关时须同步 bump android.yml
+  # 里 nox 缓存 key 的版本后缀（或 QBT_REF），否则会命中旧产物。
   cmake -S "$src" -B "$WORK_DIR/qbt" \
     -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CXX_STANDARD=17 \
     -DCMAKE_CXX_FLAGS="-Wno-c++11-narrowing-const-reference -Wno-c++11-narrowing" \
-    -DGUI=OFF -DSTACKTRACE=OFF -DTESTING=OFF \
+    -DGUI=OFF -DSTACKTRACE=OFF -DTESTING=OFF -DPLUGINS=OFF \
     -DBUILD_SHARED_LIBS=OFF \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
     -DANDROID_ABI="$ABI" \
