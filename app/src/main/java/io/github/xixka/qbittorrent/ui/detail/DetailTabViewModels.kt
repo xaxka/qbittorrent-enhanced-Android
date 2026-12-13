@@ -330,6 +330,9 @@ class DetailOverviewViewModel(app: Application, hash: String) :
         repository.setShareLimits(
             listOf(hash), ratioLimit, seedingTimeLimit,
             inactiveSeedingTimeLimit, shareLimitAction,
+            // the options dialog has no mode control: keep the torrent's
+            // current one (qB >= 5.3 requires the parameter on every save)
+            shareLimitsMode = torrent.value?.shareLimitsMode ?: "Default",
         )
         reloadAfterAction()
     }

@@ -122,7 +122,9 @@ class TorrentRepository(private val client: QBApiClient) {
      *
      * Limits are bytes/s; [seedingTimeLimit] is minutes; [autoTmm] null =
      * leave the server default. Both `paused` and `stopped` keys are sent
-     * so 4.x (`paused`) and 5.x (`stopped`) servers both behave.
+     * so 4.x (`paused`) and 5.x (`stopped`) servers both behave, and
+     * [skipChecking] is sent under both of its names (`skip_checking` up to
+     * qB 5.2, `seedMode` since qB 5.3 — the engine dropped the old key).
      */
     suspend fun addTorrent(
         urls: String?,
@@ -156,6 +158,7 @@ class TorrentRepository(private val client: QBApiClient) {
             put("stopped", paused.toString())
             put("sequentialDownload", sequential.toString())
             put("skip_checking", skipChecking.toString())
+            put("seedMode", skipChecking.toString())
             put("firstLastPiecePrio", firstLastPiece.toString())
             autoTmm?.let { put("autoTMM", it.toString()) }
             stopCondition?.let { put("stopCondition", it) }
@@ -346,6 +349,7 @@ class TorrentRepository(private val client: QBApiClient) {
         seedingTimeLimit: Int,
         inactiveSeedingTimeLimit: Int,
         shareLimitAction: String = "Default",
+        shareLimitsMode: String = "Default",
     ) = client.withAuth {
         it.setShareLimits(
             hashes.joinToString("|"),
@@ -353,6 +357,7 @@ class TorrentRepository(private val client: QBApiClient) {
             seedingTimeLimit.toString(),
             inactiveSeedingTimeLimit.toString(),
             shareLimitAction,
+            shareLimitsMode,
         )
     }
 

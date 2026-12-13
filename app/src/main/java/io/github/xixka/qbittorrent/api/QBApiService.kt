@@ -382,6 +382,12 @@ interface QBApiService {
         @Field("inactiveSeedingTimeLimit") inactiveSeedingTimeLimit: String,
         /** Required since qBittorrent 5.x (engine enum name, e.g. "Default"). */
         @Field("shareLimitAction") shareLimitAction: String,
+        /**
+         * Required since qBittorrent 5.3 (Web API 2.15.3): how the limits
+         * combine — "Default" (follow the global mode), "MatchAny" or
+         * "MatchAll". Older engines ignore the unknown parameter.
+         */
+        @Field("shareLimitsMode") shareLimitsMode: String,
     ): Response<ResponseBody>
 
     @FormUrlEncoded

@@ -49,6 +49,12 @@ data class TorrentInfo(
     @SerializedName("seeding_time_limit") val seedingTimeLimit: Long = -2L,
     @SerializedName("inactive_seeding_time_limit") val inactiveSeedingTimeLimit: Long = -2L,
     @SerializedName("share_limit_action") val shareLimitAction: String = "Default",
+    /**
+     * How the per-torrent limits combine (enum name: Default / MatchAny /
+     * MatchAll). qB >= 5.3 reports it and requires it back on
+     * /torrents/setShareLimits; older engines neither report nor know it.
+     */
+    @SerializedName("share_limits_mode") val shareLimitsMode: String = "Default",
     /** The engine answers null while metadata is not fetched yet (qBC: row hidden). */
     @SerializedName("private") val isPrivate: Boolean? = null,
     /** Last chunk up/down (epoch seconds, 0 = never since start). */
