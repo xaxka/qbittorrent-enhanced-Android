@@ -264,9 +264,6 @@ class TorrentRepository(private val client: QBApiClient) {
     suspend fun toggleSequential(hashes: List<String>) =
         client.withAuth { it.toggleSequentialDownload(hashes.joinToString("|")) }
 
-    suspend fun toggleSuperSeeding(hashes: List<String>) =
-        client.withAuth { it.toggleSuperSeeding(hashes.joinToString("|")) }
-
     suspend fun setForceStart(hashes: List<String>, value: Boolean) =
         client.withAuth { it.setForceStart(hashes.joinToString("|"), value.toString()) }
 
