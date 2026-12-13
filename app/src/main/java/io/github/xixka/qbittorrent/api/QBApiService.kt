@@ -415,11 +415,12 @@ interface QBApiService {
 
     // ---------- trackers edit ----------
 
+    /** The engine takes the tracker being replaced as "url" (not "origUrl"). */
     @FormUrlEncoded
     @POST("api/v2/torrents/editTracker")
     suspend fun editTracker(
         @Field("hash") hash: String,
-        @Field("origUrl") origUrl: String,
+        @Field("url") origUrl: String,
         @Field("newUrl") newUrl: String,
     ): Response<ResponseBody>
 
