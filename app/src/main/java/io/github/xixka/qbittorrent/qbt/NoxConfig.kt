@@ -323,10 +323,10 @@ object NoxConfig {
         // managed WebUI keys without a line in [WebUI], appended below
         val webuiMissing = webuiManaged.keys.toMutableSet()
         var bootstrapMigrated = false
-        var section = ""
+        var currentSection = ""
         val lines = conf.readLines().map { line ->
             var result = line
-            if (line.startsWith("[") && line.endsWith("]")) section = line.substring(1, line.length - 1)
+            if (line.startsWith("[") && line.endsWith("]")) currentSection = line.substring(1, line.length - 1)
             for ((key, value) in desired) {
                 if (line == "$key=" || line.startsWith("$key=")) {
                     result = "$key=$value"
@@ -342,7 +342,7 @@ object NoxConfig {
                     result = "$legacyKey=$value"
                     break
                 }
-                if (section == WEBUI_SECTION && (line == "$key=" || line.startsWith("$key="))) {
+                if (currentSection == WEBUI_SECTION && (line == "$key=" || line.startsWith("$key="))) {
                     result = "$key=$value"
                     webuiMissing -= key
                     break
