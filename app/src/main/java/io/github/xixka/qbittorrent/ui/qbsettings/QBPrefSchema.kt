@@ -114,10 +114,7 @@ object QBPrefSchema {
             field("category_changed_tmm_enabled", R.string.qbt_tmm_category_changed, PrefKind.BOOL, def = true),
             field("use_category_paths_in_manual_mode", R.string.qbt_use_category_paths, PrefKind.BOOL, def = true),
             header(R.string.qbt_export_section),
-            field("export_dir", R.string.qbt_export_dir, PrefKind.TEXT),
-            field("export_dir_fin", R.string.qbt_export_dir_fin, PrefKind.TEXT),
-            // qB >= 5.3 replaced the two export paths above (kept for older
-            // engines) with managed backup copies of the .torrent files
+            // managed backup copies of the .torrent files (qB >= 5.3)
             field("torrent_files_backup_enabled", R.string.qbt_torrent_backup_enabled, PrefKind.BOOL, def = false),
             field("torrent_files_backup_dir", R.string.qbt_torrent_backup_dir, PrefKind.TEXT),
             field("torrent_files_finished_backup_dir_enabled", R.string.qbt_torrent_backup_finished_enabled, PrefKind.BOOL, def = false),
@@ -150,8 +147,6 @@ object QBPrefSchema {
             field("mail_notification_sender", R.string.qbt_mail_sender, PrefKind.TEXT),
             field("mail_notification_email", R.string.qbt_mail_email, PrefKind.TEXT),
             field("mail_notification_smtp", R.string.qbt_mail_smtp, PrefKind.TEXT),
-            field("mail_notification_ssl_enabled", R.string.qbt_mail_ssl, PrefKind.BOOL, def = false),
-            // qB >= 5.3 replaced the SSL switch above (kept for older engines)
             field(
                 "mail_notification_encryption_type",
                 R.string.qbt_mail_encryption,

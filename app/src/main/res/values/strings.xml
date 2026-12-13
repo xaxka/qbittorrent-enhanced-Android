@@ -562,8 +562,6 @@
     <string name="qbt_tmm_category_changed">Keep TMM when a category save path changes</string>
     <string name="qbt_use_category_paths">Use category paths in manual mode</string>
     <string name="qbt_export_section">Export and external programs</string>
-    <string name="qbt_export_dir">Copy .torrent files to (empty = off)</string>
-    <string name="qbt_export_dir_fin">Copy finished .torrent files to (empty = off)</string>
     <string name="qbt_autorun_section">Run external program</string>
     <string name="qbt_autorun_enabled">Run on torrent finished</string>
     <string name="qbt_autorun_program">Command (supports %N, %F, %L, %D, %I, %Z, %T)</string>
@@ -1033,7 +1031,6 @@
     <string name="qbt_mail_sender">From address</string>
     <string name="qbt_mail_email">To address</string>
     <string name="qbt_mail_smtp">SMTP server</string>
-    <string name="qbt_mail_ssl">This server requires a secure connection (SSL)</string>
     <string name="qbt_mail_auth">Authentication</string>
     <string name="qbt_mail_username">Username</string>
     <string name="qbt_mail_password">Password</string>
