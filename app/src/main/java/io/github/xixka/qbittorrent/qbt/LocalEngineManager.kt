@@ -1,7 +1,6 @@
 package io.github.xixka.qbittorrent.qbt
 
 import android.content.Context
-import io.github.xixka.qbittorrent.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,9 +25,6 @@ import java.util.concurrent.atomic.AtomicReference
  * `nativeLibraryDir`. It is started as a child process via ProcessBuilder with
  * `LD_LIBRARY_PATH` pointing at the same directory, a private profile dir that
  * holds `qBittorrent.conf`, and the system CA bundle exported to a PEM file.
- *
- * Only the Enhanced edition bundles the binary; the standard edition is a pure
- * remote-control client.
  */
 object LocalEngineManager {
 
@@ -55,8 +51,7 @@ object LocalEngineManager {
     @Synchronized
     fun logSnapshot(): List<String> = logLines.toList()
 
-    fun isSupported(context: Context): Boolean =
-        BuildConfig.IS_ENHANCED && binaryFile(context)?.isFile == true
+    fun isSupported(context: Context): Boolean = binaryFile(context)?.isFile == true
 
     fun binaryFile(context: Context): File? =
         context.applicationInfo?.nativeLibraryDir

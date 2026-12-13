@@ -4,8 +4,7 @@
 
 Native Android client for [qBittorrent](https://github.com/qbittorrent/qBittorrent):
 bundles a CI cross-compiled `qbittorrent-enhanced-nox` engine that works out of
-the box, and doubles as a full remote client for any qBittorrent 4.x/5.x server
-over Web API v2 (multiple profiles, self-signed certificates).
+the box. The app only drives that bundled engine; it has no remote-server mode.
 
 UI based on [LibreTorrent](https://github.com/proninyaroslav/libretorrent)
 (native Material 3 / Material You, no WebView), features modelled after

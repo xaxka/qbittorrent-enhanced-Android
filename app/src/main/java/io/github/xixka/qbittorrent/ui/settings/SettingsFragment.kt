@@ -1,5 +1,8 @@
 package io.github.xixka.qbittorrent.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -17,12 +20,12 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import io.github.xixka.qbittorrent.BuildConfig
 import io.github.xixka.qbittorrent.R
+import io.github.xixka.qbittorrent.data.ServerConfig
 import io.github.xixka.qbittorrent.data.ServiceLocator
 import io.github.xixka.qbittorrent.databinding.FragmentSettingsListBinding
 import io.github.xixka.qbittorrent.ui.main.MainActivity
 import io.github.xixka.qbittorrent.ui.qbsettings.QBSettingsFragment
 import io.github.xixka.qbittorrent.ui.log.LogFragment
-import io.github.xixka.qbittorrent.ui.settings.ServerSettingsFragment
 import io.github.xixka.qbittorrent.util.ThemeUtils
 import io.github.xixka.qbittorrent.util.UpdateChecker
 import io.github.xixka.qbittorrent.util.UpdateInstaller
@@ -31,11 +34,11 @@ import kotlinx.coroutines.launch
 /**
  * Settings hub, LibreTorrent-style preference list. Shown IN PLACE by the
  * bottom navigation of MainActivity (no separate activity); subpages
- * (qBittorrent options editor, server connections, log viewer) are pushed
- * onto the same in-place container — never a new window. RSS has its own
- * bottom-navigation tab; statistics live behind the drawer's listening-
- * port / DHT rows (popup dialog); engine boot-autostart + watchdog are
- * always-on internals — no entries duplicated here.
+ * (qBittorrent options editor, log viewer) are pushed onto the same in-place
+ * container — never a new window. RSS has its own bottom-navigation tab;
+ * statistics live behind the drawer's listening-port / DHT rows (popup
+ * dialog); engine boot-autostart + watchdog are always-on internals — no
+ * entries duplicated here.
  */
 class SettingsFragment : Fragment() {
 
@@ -92,6 +95,14 @@ class SettingsFragment : Fragment() {
             title = getString(R.string.log_title),
             summary = getString(R.string.log_title_sub),
         )
+        // The bundled engine's WebUI also answers LAN browsers (on by
+        // default); the row shows the address and the login to use.
+        rows += Item(
+            id = ID_WEBUI_ACCESS,
+            icon = R.drawable.ic_dns_24px,
+            title = getString(R.string.settings_webui_access),
+            summary = getString(R.string.settings_webui_access_sub),
+        )
 
         rows += Header(R.string.settings_appearance)
         rows += Item(
@@ -137,17 +148,6 @@ class SettingsFragment : Fragment() {
         // behavior — no toggle rows, the engine is simply managed for the
         // user and only surfaces a retry prompt if it fails to start.
 
-        rows += Header(R.string.settings_connection)
-        rows += Item(
-            id = ID_SERVER,
-            icon = R.drawable.ic_dns_24px,
-            title = getString(R.string.settings_server_connection),
-            summary = connectionSummary(),
-        )
-        // No "use remote server" row here: switching between the bundled
-        // engine and remote servers belongs INSIDE the server-connection
-        // screen (its top switch) — a single canonical entry.
-
         rows += Header(R.string.settings_about)
         // One merged row: the version shows as the summary, tapping opens
         // the About dialog (the two rows were redundant duplicates).
@@ -176,24 +176,6 @@ class SettingsFragment : Fragment() {
         adapter.submit(rows)
     }
 
-    private fun connectionSummary(): String =
-        if (prefs.usingLocalEngine) {
-            getString(R.string.settings_server_connection_engine)
-        } else {
-            val profiles = prefs.serverProfiles()
-            when {
-                profiles.isEmpty() -> getString(R.string.settings_server_connection_not_configured)
-                else -> {
-                    val active = prefs.activeServer()
-                    getString(
-                        R.string.settings_server_connection_fmt,
-                        active?.displayName() ?: "",
-                        profiles.size,
-                    )
-                }
-            }
-        }
-
     private fun themeLabel(mode: String): String = when (mode) {
         ThemeUtils.MODE_LIGHT -> getString(R.string.theme_light)
         ThemeUtils.MODE_DARK -> getString(R.string.theme_dark)
@@ -220,7 +202,7 @@ class SettingsFragment : Fragment() {
 
             ID_THEME -> showThemeDialog()
 
-            ID_SERVER -> push(ServerSettingsFragment())
+            ID_WEBUI_ACCESS -> showWebuiAccessDialog()
 
             ID_CHECK_UPDATE -> checkUpdate()
 
@@ -232,6 +214,43 @@ class SettingsFragment : Fragment() {
     private fun push(fragment: androidx.fragment.app.Fragment) {
         (activity as? MainActivity)?.pushPage(fragment)
     }
+
+    /**
+     * How to reach the bundled engine's WebUI from another device in the
+     * same network: LAN address, port and the engine's credentials. The
+     * dialog's button copies the address.
+     */
+    private fun showWebuiAccessDialog() {
+        val url = "http://${lanIpAddress() ?: ServerConfig.LOCAL_ENGINE_HOST}:${prefs.enginePort}"
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.settings_webui_access)
+            .setMessage(
+                getString(
+                    R.string.engine_webui_access_fmt,
+                    url,
+                    prefs.engineUsername,
+                    prefs.enginePassword,
+                )
+            )
+            .setPositiveButton(R.string.settings_copy_address) { _, _ ->
+                val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("WebUI", url))
+                android.widget.Toast.makeText(
+                    requireContext(), R.string.copied_to_clipboard, android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** First site-local IPv4 of the device (for the LAN WebUI URL). */
+    private fun lanIpAddress(): String? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().asSequence()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.asSequence() }
+            .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
+            ?.hostAddress
+    }.getOrNull()
 
     private fun showThemeDialog() {
         val modes = listOf(ThemeUtils.MODE_SYSTEM, ThemeUtils.MODE_LIGHT, ThemeUtils.MODE_DARK)
@@ -400,7 +419,7 @@ class SettingsFragment : Fragment() {
         private const val ID_THEME = 3
         private const val ID_SHOW_RSS = 5
         private const val ID_SHOW_SEARCH = 13
-        private const val ID_SERVER = 7
+        private const val ID_WEBUI_ACCESS = 7
         private const val ID_CHECK_UPDATE = 9
         private const val ID_ABOUT = 10
         private const val ID_LOG = 12

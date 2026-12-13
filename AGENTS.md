@@ -2,7 +2,7 @@
 
 ## 项目简介
 
-Android 原生 qBittorrent 客户端：内置由 CI 交叉编译的 `qbittorrent-enhanced-nox` 引擎（以 `libqbittorrent-nox.so` 随 APK 分发），也可作为远程控制端经 Web API v2 连接任意 qBittorrent 4.x/5.x 服务器。UI 移植自 LibreTorrent（原生 View + Material 3，非 Compose）。
+Android 原生 qBittorrent 客户端：内置由 CI 交叉编译的 `qbittorrent-enhanced-nox` 引擎（以 `libqbittorrent-nox.so` 随 APK 分发），应用只驱动该内置引擎（没有远程服务器模式）。UI 移植自 LibreTorrent（原生 View + Material 3，非 Compose）。
 
 ## 技术栈与结构
 
@@ -46,3 +46,4 @@ Android 原生 qBittorrent 客户端：内置由 CI 交叉编译的 `qbittorrent
 - 引擎以 `-DPLUGINS=OFF` 构建（见 `build-qbt-nox-bionic.sh`）：上游 5.3 起默认开启的 Lua 插件引擎在 Android 上没有安装途径（应用私有数据目录，WebUI / API / App 均无入口），不要去掉该开关；nox 产物缓存 key 不含构建参数，只改构建参数时须同步 bump `android.yml` 里 nox 缓存 key 的版本后缀
 - 升级引擎版本不只是改 QBT_REF：须对照上游 `src/app/upgrade.cpp`、`src/webui/api/*` 与 `WebAPI_Changelog.md` 同步 `qbt/NoxConfig.kt`（配置键布局与 MigrationVersion）、偏好键清单与 API 调用参数（5.3.1.10 一例：WebUI 设置移到 `[WebUI]` 节、迁移版本 8→12、`setShareLimits` 新增必填 `shareLimitsMode`、`torrents/add` 的 `skip_checking` 改名 `seedMode`）
 - `.github/workflows/android.yml` 顶部 env 集中定义全部依赖版本与固定 commit（QBT_REF / LT_REF / QT_VER 等），是引擎构建的唯一事实来源
+- 连接远程 qBittorrent 服务器的功能已整体移除（服务器档案、`ServerSettingsFragment`、HTTPS / Basic 认证 / 自定义请求头等客户端选项）：应用只经回环地址驱动内置引擎，`data/ServerConfig` 仅表示内置引擎的 WebUI 端点，不要再引入远程连接模式

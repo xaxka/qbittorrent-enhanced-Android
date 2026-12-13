@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 /**
  * Shared state of the dynamic qBittorrent preferences editor.
  *
- * Loads the live preference snapshot of the connected qBittorrent instance
+ * Loads the live preference snapshot of the bundled engine
  * (`GET /api/v2/app/preferences`), keeps the user's edits in an editable
  * working copy and applies them as a partial diff
  * (`POST /api/v2/app/setPreferences`) — exactly the mechanism the official
@@ -49,12 +49,6 @@ class QBSettingsViewModel(app: Application) : AndroidViewModel(app) {
     /** Sections to render: the known schema plus dynamic "other" rows. */
     val sections = MutableStateFlow<List<PrefSection>>(QBPrefSchema.sections)
 
-    /**
-     * Signature of the instance the loaded snapshot belongs to
-     * (local engine flag + active server id). Null until [load] runs.
-     */
-    private var loadedTarget: String? = null
-
     /** Editable working copy; starts as a deep copy of [raw] on every load. */
     private var editable: JsonObject = JsonObject()
 
@@ -67,7 +61,6 @@ class QBSettingsViewModel(app: Application) : AndroidViewModel(app) {
                     ServiceLocator.repository(appContext).appPreferences()
                 }
                 raw.value = prefs
-                loadedTarget = targetSignature()
                 resetEditable(prefs)
                 sections.value = buildSections(prefs)
             } catch (e: CancellationException) {
@@ -81,31 +74,6 @@ class QBSettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun retry() = load()
-
-    /**
-     * Reloads when the instance being edited has changed since the last
-     * [load] — e.g. the user switched the active server (or toggled the
-     * local engine) while the activity-scoped ViewModel kept the previous
-     * server's snapshot. Discards any in-progress edits of the stale copy.
-     * Returns true when a reload was triggered.
-     */
-    fun reloadIfTargetChanged(): Boolean {
-        if (loadedTarget != null && loadedTarget != targetSignature()) {
-            load()
-            return true
-        }
-        return false
-    }
-
-    /** Identifies the instance the editor talks to right now. */
-    private fun targetSignature(): String {
-        val prefs = ServiceLocator.prefs(appContext)
-        return if (prefs.usingLocalEngine) {
-            "local"
-        } else {
-            "remote:${prefs.activeServer()?.id ?: 0L}"
-        }
-    }
 
     private fun resetEditable(prefs: JsonObject) {
         val copy = JsonObject()
@@ -193,14 +161,12 @@ class QBSettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * In the Enhanced edition with the bundled engine active, the engine
-     * provisioning mirrors (WebUI port / credentials / save path) must follow
-     * what the user just applied, so the engine config file and the derived
-     * client endpoint stay in sync across engine restarts.
+     * The engine provisioning mirrors (WebUI port / credentials / save path)
+     * must follow what the user just applied, so the engine config file and
+     * the derived client endpoint stay in sync across engine restarts.
      */
     private fun mirrorLocalEnginePrefs(diff: JsonObject) {
         val prefs = ServiceLocator.prefs(appContext)
-        if (!prefs.usingLocalEngine) return
         diff.get("web_ui_port")?.takeIf { it.isJsonPrimitive }?.asInt?.let {
             if (it in 1..65535) prefs.enginePort = it
         }

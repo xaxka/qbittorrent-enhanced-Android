@@ -183,11 +183,11 @@ object NoxConfig {
      *
      * The WebUI username and password are app-managed and re-applied on
      * EVERY start: they are the credentials the app itself logs in with
-     * (Prefs.engineUsername/enginePassword) and the ones shown in Settings →
-     * Server connection. Forcing them back on restart is what keeps the
-     * app, the LAN browser login and the config file from drifting apart
-     * (a username-only patch previously desynchronized them → every LAN
-     * login answered "Invalid username or password").
+     * (Prefs.engineUsername/enginePassword) and the ones shown under
+     * Settings → Built-in engine WebUI. Forcing them back on restart is
+     * what keeps the app, the LAN browser login and the config file from
+     * drifting apart (a username-only patch previously desynchronized
+     * them → every LAN login answered "Invalid username or password").
      *
      * @return the effective WebUI port.
      */

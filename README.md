@@ -3,8 +3,7 @@
 [English](README_EN.md)
 
 Android 原生 qBittorrent 客户端：内置由 CI 交叉编译的 `qbittorrent-enhanced-nox`
-引擎，安装即用；也可作为远程控制端，通过 Web API v2 连接任意 qBittorrent 4.x/5.x
-服务器（多配置档案、自签名证书）。
+引擎，安装即用；应用只驱动内置引擎，不具备连接远程服务器的功能。
 
 UI 基于 [LibreTorrent](https://github.com/proninyaroslav/libretorrent)
 （原生 Material 3 / Material You，无 WebView），功能对齐

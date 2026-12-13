@@ -37,9 +37,7 @@ import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.textview.MaterialTextView
-import io.github.xixka.qbittorrent.BuildConfig
 import io.github.xixka.qbittorrent.R
-import io.github.xixka.qbittorrent.data.ServerConfig
 import io.github.xixka.qbittorrent.data.ServiceLocator
 import io.github.xixka.qbittorrent.databinding.ActivityMainBinding
 import io.github.xixka.qbittorrent.databinding.DialogAddLinkBinding
@@ -1302,7 +1300,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * Categories manager (分流): every row — name, save path and torrent
      * count — is generated live from the official categories API, so the
-     * screen always mirrors the connected engine (or remote server).
+     * screen always mirrors the bundled engine.
      */
     private fun showCategoriesManager() {
         lifecycleScope.launch {
@@ -1462,20 +1460,17 @@ class MainActivity : AppCompatActivity() {
         )
 
         val prefs = ServiceLocator.prefs(this)
-        val localEngine = prefs.usingLocalEngine
-        maybePromptForStorageAccess(localEngine)
+        maybePromptForStorageAccess()
         val emptyText = when {
-            !state.configured -> R.string.empty_not_configured
             state.authError -> R.string.empty_auth_error
-            localEngine && state.engineFailed -> R.string.engine_start_failed
-            localEngine && !state.connected -> R.string.engine_starting
-            !state.connected -> R.string.empty_offline
+            state.engineFailed -> R.string.engine_start_failed
+            !state.connected -> R.string.engine_starting
             else -> R.string.torrent_list_empty
         }
         binding.homeContent.emptyViewTorrentList.setText(emptyText)
 
         // Only prompt once per failure episode when the engine actually dies.
-        if (localEngine && state.engineFailed && !engineFailurePrompted) {
+        if (state.engineFailed && !engineFailurePrompted) {
             engineFailurePrompted = true
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.engine_start_failed)
@@ -1510,14 +1505,9 @@ class MainActivity : AppCompatActivity() {
                     .append(": ").append(Format.size(free))
             }
         }
-        // Listening port: the bundled engine's WebUI port, or the active
-        // remote server's port — LibreTorrent drawer row. The bundled
-        // engine's resident memory rides along as a bare value.
-        val listenPort = if (prefs.usingLocalEngine) {
-            prefs.enginePort
-        } else {
-            prefs.activeServer()?.port ?: ServerConfig.DEFAULT_PORT
-        }
+        // Listening port: the bundled engine's WebUI port — LibreTorrent
+        // drawer row. The engine's resident memory rides along as a bare value.
+        val listenPort = prefs.enginePort
         d.sessionListenPortStat.text = buildString {
             append(getString(R.string.listen_port_stat)).append(": ").append(listenPort)
             state.engineRss?.let { rss ->
@@ -1535,8 +1525,8 @@ class MainActivity : AppCompatActivity() {
      * (Android 11+) / the classic WRITE grant (Android 9-10). Without it
      * every download fails with a write error.
      */
-    private fun maybePromptForStorageAccess(localEngine: Boolean) {
-        if (!localEngine || storagePromptShown) return
+    private fun maybePromptForStorageAccess() {
+        if (storagePromptShown) return
         if (StorageAccess.isGranted(this)) {
             storagePromptShown = true
             return
@@ -1664,11 +1654,10 @@ class MainActivity : AppCompatActivity() {
         DetailActivity.start(this, t.hash, t.name)
     }
 
-    /** Starts the bundled engine once per process (Enhanced edition only). */
+    /** Starts the bundled engine once per process. */
     private fun maybeAutoStartEngine() {
         if (engineAutoStarted) return
         engineAutoStarted = true
-        if (!BuildConfig.IS_ENHANCED) return
         if (LocalEngineManager.isSupported(this) && !LocalEngineManager.isRunning()) {
             runCatching { LocalEngineService.start(this) }
         }

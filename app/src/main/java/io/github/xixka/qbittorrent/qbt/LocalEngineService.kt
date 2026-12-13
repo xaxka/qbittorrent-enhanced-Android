@@ -25,8 +25,7 @@ import kotlinx.coroutines.launch
 /**
  * Foreground service keeping the local qbittorrent-enhanced-nox engine alive.
  *
- * Includes a watchdog loop (enabled by default in the Enhanced edition, see
- * Settings): as long as no remote server is configured the service
+ * Includes a watchdog loop (always-on internal, no setting): the service
  * re-probes the engine WebUI every 30 seconds and restarts the engine
  * process when it died — the download session keeps running without the UI.
  */
@@ -57,8 +56,7 @@ class LocalEngineService : Service() {
         // always tears down before spawning, so a naive double start would
         // kill the engine the first request just brought up.
         val state = LocalEngineManager.state
-        if (prefs.useRemoteServer ||
-            state == LocalEngineManager.State.STARTING ||
+        if (state == LocalEngineManager.State.STARTING ||
             LocalEngineManager.isRunning() ||
             engineStartJob?.isActive == true
         ) {
@@ -92,8 +90,7 @@ class LocalEngineService : Service() {
 
     /**
      * Engine watchdog: probes the engine every WATCHDOG_INTERVAL_MS and
-     * restarts it when the process is gone. Always-on internal (no setting):
-     * only idles while the app drives a remote server instead.
+     * restarts it when the process is gone. Always-on internal (no setting).
      */
     private fun startWatchdog() {
         if (watchdogJob?.isActive == true) return
@@ -101,7 +98,6 @@ class LocalEngineService : Service() {
             while (isActive) {
                 delay(WATCHDOG_INTERVAL_MS)
                 val prefs = ServiceLocator.prefs(this@LocalEngineService)
-                if (prefs.useRemoteServer) continue
                 // a start in flight (boot path / another watchdog tick) owns
                 // the process: poking start() here would race it. The manager
                 // itself is mutex-guarded, but skipping early keeps the

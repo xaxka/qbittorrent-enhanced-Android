@@ -33,7 +33,6 @@ import java.net.UnknownHostException
 data class ListUiState(
     val loading: Boolean = false,
     val connected: Boolean = false,
-    val configured: Boolean = true,
     val authError: Boolean = false,
     val error: String? = null,
     val serverVersion: String = "",
@@ -174,8 +173,8 @@ class TorrentListViewModel(app: Application) : AndroidViewModel(app) {
                 // While the first connection has not succeeded yet (engine
                 // still booting), retry every 300 ms instead of waiting a
                 // full poll interval — the list appears the moment the
-                // WebUI answers. Windowed to 15 s so a permanently dead
-                // remote server is never hammered.
+                // WebUI answers. Windowed to 15 s so a dead engine is never
+                // hammered.
                 val interval = if (!ok && !everConnected &&
                     System.currentTimeMillis() - startedAt < 15_000
                 ) {
@@ -195,18 +194,12 @@ class TorrentListViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun refreshOnce(showLoading: Boolean = false): Boolean {
-        if (!prefs.serverConfig().isConfigured) {
-            _state.update { it.copy(configured = false, connected = false, loading = false) }
-            return false
-        }
         // The full-screen loading indicator only appears while there is
         // nothing to show yet (initial load / manual refresh on an empty
         // list). Background polls update the data silently — a spinner
         // flashing over the list every few seconds looks broken.
         if (showLoading) {
-            _state.update { it.copy(loading = true, configured = true) }
-        } else {
-            _state.update { it.copy(configured = true) }
+            _state.update { it.copy(loading = true) }
         }
         try {
             val torrents = repository.torrents(filter = null)
@@ -226,21 +219,13 @@ class TorrentListViewModel(app: Application) : AndroidViewModel(app) {
                 }
             // Engine RSS for the drawer's listening-port row; /proc reads are
             // tiny but belong off the main thread
-            val engineRss = if (prefs.usingLocalEngine) {
-                withContext(Dispatchers.IO) {
-                    runCatching { LocalEngineManager.engineRssBytes(getApplication<Application>()) }.getOrNull()
-                }
-            } else null
+            val engineRss = withContext(Dispatchers.IO) {
+                runCatching { LocalEngineManager.engineRssBytes(getApplication<Application>()) }.getOrNull()
+            }
             // Free space on the torrent save path for the drawer's DHT row:
-            // local engine = stat() on the folder, remote = sync/maindata's
-            // server_state.free_space_on_disk
-            val freeSpace = if (prefs.usingLocalEngine) {
-                withContext(Dispatchers.IO) {
-                    runCatching { File(prefs.engineSavePath).usableSpace }.getOrNull()?.takeIf { it > 0 }
-                }
-            } else {
-                runCatching { repository.serverState() }.getOrNull()
-                    ?.freeSpace?.takeIf { it > 0 }
+            // a stat() on the engine's save folder
+            val freeSpace = withContext(Dispatchers.IO) {
+                runCatching { File(prefs.engineSavePath).usableSpace }.getOrNull()?.takeIf { it > 0 }
             }
             val categories = runCatching {
                 repository.categories().keys.filter { it.isNotBlank() }.sorted()
@@ -274,7 +259,7 @@ class TorrentListViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     loading = false,
                     connected = false,
-                    authError = !prefs.usingLocalEngine || engine == FAILED,
+                    authError = engine == FAILED,
                     engineRunning = engine == RUNNING,
                     engineFailed = engine == FAILED,
                     // LibreTorrent parity: stat rows zero out while offline
@@ -309,8 +294,7 @@ class TorrentListViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun engineState(): String? =
-        if (prefs.usingLocalEngine) LocalEngineManager.state.name else null
+    private fun engineState(): String = LocalEngineManager.state.name
 
     /** qBittorrent 5.1+ reports file/peer progress on a 0..100 scale. */
     private fun isProgressPercentEngine(version: String): Boolean {

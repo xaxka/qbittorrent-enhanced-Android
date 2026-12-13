@@ -22,12 +22,9 @@
     <string name="delete">删除</string>
 
     <!-- status line / empty states -->
-    <string name="status_not_configured">未配置 — 请打开设置</string>
     <string name="status_auth_failed">登录失败 — 请检查凭据</string>
     <string name="status_offline">离线</string>
-    <string name="empty_not_configured">尚未配置服务器。\n请打开设置并填写 qBittorrent 地址。</string>
     <string name="empty_auth_error">登录失败。\n请在设置中检查用户名和密码。</string>
-    <string name="empty_offline">无法连接服务器。\n请检查地址、端口（默认 8080）和网络。</string>
     <string name="empty_no_torrents">没有种子</string>
     <string name="selected_count">已选择 %1$d 项</string>
 
@@ -192,7 +189,10 @@
     <string name="peer_connection_fmt">连接：%1$s</string>
     <string name="peer_client_fmt">客户端：%1$s</string>
     <string name="peer_flags_fmt">标志：%1$s</string>
-    <string name="engine_webui_access_fmt">WebUI 地址：%1$s\n账号 %2$s · 密码 %3$s\n局域网设备可直接访问、无需登录（点击复制地址）</string>
+    <string name="engine_webui_access_fmt">WebUI 地址：%1$s\n账号 %2$s · 密码 %3$s</string>
+    <string name="settings_webui_access">内置引擎 WebUI</string>
+    <string name="settings_webui_access_sub">可在同一网络的其他设备上打开</string>
+    <string name="settings_copy_address">复制地址</string>
     <string name="copied_to_clipboard">已复制到剪贴板</string>
     <string name="priority_title">文件优先级</string>
     <string name="priority_skip">跳过</string>
@@ -223,23 +223,7 @@
     <string name="overview_infohash_v2">Info hash v2</string>
 
     <!-- settings -->
-    <string name="settings_server_section">服务器</string>
-    <string name="settings_host_label">主机</string>
-    <string name="settings_host_hint">例如 192.168.1.10</string>
-    <string name="settings_port_label">端口</string>
-    <string name="settings_username_label">用户名</string>
-    <string name="settings_password_label">密码</string>
-    <string name="settings_base_path_label">基础路径</string>
-    <string name="settings_base_path_hint">反向代理子路径（可选）</string>
-    <string name="settings_https_label">HTTPS</string>
-    <string name="settings_https_sub">使用 https:// 协议</string>
-    <string name="settings_trust_all_label">信任所有证书</string>
-    <string name="settings_trust_all_sub">接受自签名证书</string>
-    <string name="settings_test_connection">测试连接</string>
     <string name="settings_save">保存</string>
-    <string name="settings_saved">已保存</string>
-    <string name="settings_connection_ok">已连接 — qBittorrent %1$s</string>
-    <string name="settings_connection_failed">连接失败：%1$s</string>
     <string name="settings_engine_section">本地引擎（qBittorrent Enhanced）</string>
     <string name="settings_engine_port_label">引擎 WebUI 端口</string>
     <string name="settings_engine_save_path_label">引擎保存路径</string>
@@ -336,13 +320,6 @@
     <string name="add_link_hint">HTTP、磁力或种子链接</string>
     <string name="tab_overview">概览</string>
     <string name="tab_state">状态</string>
-    <string name="settings_server_advanced">高级设置</string>
-    <string name="settings_server_advanced_timeout">请求超时（秒）</string>
-    <string name="settings_server_advanced_headers">自定义 HTTP 头</string>
-    <string name="settings_server_advanced_headers_hint">每行一条：名称: 值</string>
-    <string name="settings_server_basic_auth">Basic 认证</string>
-    <string name="settings_server_basic_auth_username">Basic 认证用户名</string>
-    <string name="settings_server_basic_auth_password">Basic 认证密码</string>
     <string name="tab_files">文件</string>
     <string name="tab_trackers">Trackers</string>
     <string name="tab_peers">节点</string>
@@ -510,8 +487,6 @@
     <string name="settings_qbt_open_sub">限速、连接、隐私、做种、Web 界面——完整参数</string>
     <string name="settings_app_section">应用</string>
     <string name="settings_engine_group">内置引擎</string>
-    <string name="settings_remote_switch">连接远程服务器</string>
-    <string name="settings_remote_switch_sub">关闭时使用内置引擎，无需任何配置</string>
 
     <!-- new: filters / categories / speed limits / settings hub / add-torrent / qB preferences (v3) -->
     <string name="drawer_status_all">全部</string>
@@ -541,7 +516,6 @@
     <string name="category_delete">删除分类</string>
     <string name="category_delete_confirm">删除分类“%1$s”？种子会保留，但将变为未分类。</string>
     <string name="settings_appearance">外观</string>
-    <string name="settings_connection">连接</string>
     <string name="settings_about">关于</string>
     <string name="pref_dynamic_colors">动态取色</string>
     <string name="pref_dynamic_colors_sub">使用 Material You 壁纸取色（Android 12+）</string>
@@ -554,10 +528,6 @@
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
-    <string name="settings_server_connection">服务器连接</string>
-    <string name="settings_server_connection_engine">已连接内置引擎</string>
-    <string name="settings_server_connection_not_configured">尚未配置</string>
-    <string name="settings_server_connection_fmt">远程：%1$s:%2$d</string>
     <string name="settings_version">版本</string>
     <string name="add_torrent_name">Torrent 名称</string>
     <string name="add_torrent_layout">内容布局</string>
@@ -708,10 +678,6 @@
     <string name="tag_applied">已应用标签</string>
     <string name="tag_clear">清除标签</string>
     <string name="tag_delete">删除标签</string>
-    <string name="switch_server">切换服务器</string>
-    <string name="server_manage">管理服务器…</string>
-    <string name="settings_use_remote">使用远程服务器</string>
-    <string name="settings_use_remote_sub">关闭后将使用内置本地引擎</string>
     <string name="settings_engine_watchdog_label">引擎看门狗</string>
     <string name="settings_engine_watchdog_sub">引擎意外停止时自动重新启动</string>
     <string name="rename_torrent">重命名种子</string>
@@ -1182,16 +1148,6 @@
     <string name="qbt_webtorrent_stun_server">用于 WebTorrent NAT 穿透的 STUN 服务器</string>
 
     <!-- new: tags / servers / stats / log / RSS / search / pieces / limits / prefs coverage (v5) -->
-    <string name="server_add">添加服务器</string>
-    <string name="server_edit">编辑服务器</string>
-    <string name="server_delete_confirm">删除此服务器配置？</string>
-    <string name="server_profile_name">配置名称</string>
-    <string name="settings_server_server_info">服务器信息</string>
-    <string name="settings_server_credentials">凭据</string>
-    <string name="settings_server_url">URL</string>
-    <string name="settings_server_invalid_url">无效的 URL</string>
-    <string name="settings_server_url_examples">例如：%1$s</string>
-    <string name="server_profile_empty">尚未配置服务器——添加一个以远程连接</string>
     <string name="storage_access_title">允许存储访问</string>
     <string name="storage_access_message">下载将保存到 %1$s。请授予应用“所有文件访问”权限，以便引擎写入该目录。</string>
     <string name="storage_access_grant">授予权限</string>

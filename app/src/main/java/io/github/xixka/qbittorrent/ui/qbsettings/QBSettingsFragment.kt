@@ -15,7 +15,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import io.github.xixka.qbittorrent.R
-import io.github.xixka.qbittorrent.data.ServiceLocator
 import io.github.xixka.qbittorrent.databinding.ActivityQbSettingsBinding
 import io.github.xixka.qbittorrent.ui.main.MainActivity
 import kotlinx.coroutines.launch
@@ -25,10 +24,9 @@ import kotlinx.coroutines.launch
  * WebUI's Tools-Options dialog. The tabs are generated from
  * [QBPrefSchema] plus whatever unknown keys the connected instance reports,
  * so settings introduced by future qBittorrent versions appear (and stay
- * editable) without an app update. Reads the live settings of the connected
- * qBittorrent instance (bundled engine or remote server) and writes user
- * edits back through the same API the official WebUI uses, so every setting
- * takes effect immediately, exactly like on the desktop.
+ * editable) without an app update. Reads the live settings of the bundled
+ * engine and writes user edits back through the same API the official WebUI
+ * uses, so every setting takes effect immediately, exactly like on the desktop.
  * Opened from Settings, hosted IN PLACE — no separate window.
  */
 class QBSettingsFragment : Fragment() {
@@ -65,10 +63,8 @@ class QBSettingsFragment : Fragment() {
             }
         }
 
-        // Always show WHICH instance is being edited: the editor reads and
-        // writes the live settings of the currently connected server, so
-        // switching servers switches the settings — the subtitle makes that
-        // explicit for users who keep several remote profiles.
+        // Show WHICH instance is being edited: the editor reads and writes
+        // the live settings of the bundled engine, so the subtitle names it.
         binding.appBar.subtitle = editingTargetLabel()
 
         binding.viewPager.adapter = SectionsPagerAdapter(this)
@@ -99,18 +95,6 @@ class QBSettingsFragment : Fragment() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // The editor holds the snapshot of ONE instance. If the user came
-        // back after switching the active server (or toggling the local
-        // engine), the retained activity-scoped ViewModel still has the
-        // previous instance's data — reload and refresh the subtitle so
-        // neither the values nor the "Editing: x" label can go stale.
-        if (viewModel.reloadIfTargetChanged()) {
-            binding.appBar.subtitle = editingTargetLabel()
-        }
-    }
-
     override fun onDestroyView() {
         mediator?.detach()
         mediator = null
@@ -118,16 +102,9 @@ class QBSettingsFragment : Fragment() {
         super.onDestroyView()
     }
 
-    /** "Editing: <name>" — bundled engine or the active remote profile. */
-    private fun editingTargetLabel(): String {
-        val prefs = ServiceLocator.prefs(requireContext())
-        val target = if (prefs.usingLocalEngine) {
-            getString(R.string.local_engine)
-        } else {
-            prefs.activeServer()?.displayName() ?: "—"
-        }
-        return getString(R.string.qb_settings_editing_fmt, target)
-    }
+    /** "Editing: <name>" — the bundled engine. */
+    private fun editingTargetLabel(): String =
+        getString(R.string.qb_settings_editing_fmt, getString(R.string.local_engine))
 
     /** (Re)builds the tab strip for the current section list. */
     private fun attachTabs(sections: List<PrefSection>) {

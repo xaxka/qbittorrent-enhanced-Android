@@ -42,7 +42,7 @@ object UpdateChecker {
         val htmlUrl: String,
         /** Release notes (markdown body, may be empty). */
         val notes: String,
-        /** Direct APK download URL matching the current edition + device ABI. */
+        /** Direct APK download URL matching the device ABI. */
         val apkUrl: String?,
         /** Size of the matched APK in bytes (0 when unknown). */
         val apkSize: Long,
@@ -171,9 +171,9 @@ object UpdateChecker {
         )
     }
 
-    /** Finds the APK asset matching the running edition and the primary device ABI. */
+    /** Finds the APK asset matching the primary device ABI. */
     private fun pickApk(assets: org.json.JSONArray): Pair<String, Long>? {
-        val prefix = if (BuildConfig.IS_ENHANCED) "qBittorrent-Enhanced-" else "qBittorrent-Remote-"
+        val prefix = "qBittorrent-Enhanced-"
         var universal: Pair<String, Long>? = null
         var primary: Pair<String, Long>? = null
         val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull()

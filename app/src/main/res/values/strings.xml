@@ -22,12 +22,9 @@
     <string name="delete">Delete</string>
 
     <!-- status line / empty states -->
-    <string name="status_not_configured">Not configured — open settings</string>
     <string name="status_auth_failed">Login failed — check credentials</string>
     <string name="status_offline">Offline</string>
-    <string name="empty_not_configured">No server configured.\nOpen settings and enter your qBittorrent address.</string>
     <string name="empty_auth_error">Login failed.\nCheck username and password in settings.</string>
-    <string name="empty_offline">Cannot reach the server.\nCheck the address, port (default 8080) and network.</string>
     <string name="empty_no_torrents">No torrents</string>
     <string name="selected_count">%1$d selected</string>
 
@@ -192,7 +189,10 @@
     <string name="peer_connection_fmt">Connection: %1$s</string>
     <string name="peer_client_fmt">Client: %1$s</string>
     <string name="peer_flags_fmt">Flags: %1$s</string>
-    <string name="engine_webui_access_fmt">WebUI: %1$s\nLogin %2$s · Password %3$s\nLAN devices open it without a login (tap to copy the address)</string>
+    <string name="engine_webui_access_fmt">WebUI: %1$s\nLogin %2$s · Password %3$s</string>
+    <string name="settings_webui_access">Built-in engine WebUI</string>
+    <string name="settings_webui_access_sub">Open it from another device in the same network</string>
+    <string name="settings_copy_address">Copy address</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="priority_title">File priority</string>
     <string name="priority_skip">Skip</string>
@@ -223,23 +223,7 @@
     <string name="overview_infohash_v2">Info hash v2</string>
 
     <!-- settings -->
-    <string name="settings_server_section">Server</string>
-    <string name="settings_host_label">Host</string>
-    <string name="settings_host_hint">e.g. 192.168.1.10</string>
-    <string name="settings_port_label">Port</string>
-    <string name="settings_username_label">Username</string>
-    <string name="settings_password_label">Password</string>
-    <string name="settings_base_path_label">Base path</string>
-    <string name="settings_base_path_hint">Reverse-proxy sub-path (optional)</string>
-    <string name="settings_https_label">HTTPS</string>
-    <string name="settings_https_sub">Use https:// scheme</string>
-    <string name="settings_trust_all_label">Trust all certificates</string>
-    <string name="settings_trust_all_sub">Accept self-signed certificates</string>
-    <string name="settings_test_connection">Test connection</string>
     <string name="settings_save">Save</string>
-    <string name="settings_saved">Saved</string>
-    <string name="settings_connection_ok">Connected — qBittorrent %1$s</string>
-    <string name="settings_connection_failed">Connection failed: %1$s</string>
     <string name="settings_engine_section">Local engine (qBittorrent Enhanced)</string>
     <string name="settings_engine_port_label">Engine WebUI port</string>
     <string name="settings_engine_save_path_label">Engine save path</string>
@@ -342,13 +326,6 @@
     <string name="add_link_hint">HTTP, magnet or torrent link</string>
     <string name="tab_overview">Overview</string>
     <string name="tab_state">State</string>
-    <string name="settings_server_advanced">Advanced settings</string>
-    <string name="settings_server_advanced_timeout">Request timeout (seconds)</string>
-    <string name="settings_server_advanced_headers">Custom HTTP headers</string>
-    <string name="settings_server_advanced_headers_hint">One per line â Name: Value</string>
-    <string name="settings_server_basic_auth">Basic authentication</string>
-    <string name="settings_server_basic_auth_username">Basic auth username</string>
-    <string name="settings_server_basic_auth_password">Basic auth password</string>
     <string name="tab_files">Files</string>
     <string name="tab_trackers">Trackers</string>
     <string name="tab_peers">Peers</string>
@@ -516,8 +493,6 @@
     <string name="settings_qbt_open_sub">Speed limits, connections, privacy, seeding, WebUI — the full option set</string>
     <string name="settings_app_section">App</string>
     <string name="settings_engine_group">Bundled engine</string>
-    <string name="settings_remote_switch">Connect to a remote server</string>
-    <string name="settings_remote_switch_sub">Leave off to use the built-in engine — nothing to configure</string>
 
     <!-- new: filters / categories / speed limits / settings hub / add-torrent / qB preferences (v3) -->
     <string name="drawer_status_all">All</string>
@@ -547,7 +522,6 @@
     <string name="category_delete">Delete category</string>
     <string name="category_delete_confirm">Delete the category \"%1$s\"? Torrents are kept but become uncategorized.</string>
     <string name="settings_appearance">Appearance</string>
-    <string name="settings_connection">Connection</string>
     <string name="settings_about">About</string>
     <string name="pref_dynamic_colors">Dynamic colors</string>
     <string name="pref_dynamic_colors_sub">Use Material You wallpaper colors (Android 12+)</string>
@@ -560,10 +534,6 @@
     <string name="theme_system">System default</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="settings_server_connection">Server connection</string>
-    <string name="settings_server_connection_engine">Connected to the bundled engine</string>
-    <string name="settings_server_connection_not_configured">Not configured yet</string>
-    <string name="settings_server_connection_fmt">Remote: %1$s:%2$d</string>
     <string name="settings_version">Version</string>
     <string name="add_torrent_name">Torrent name</string>
     <string name="add_torrent_layout">Content layout</string>
@@ -714,10 +684,6 @@
     <string name="tag_applied">Tags applied</string>
     <string name="tag_clear">Clear tags</string>
     <string name="tag_delete">Delete tag</string>
-    <string name="switch_server">Switch server</string>
-    <string name="server_manage">Manage servers…</string>
-    <string name="settings_use_remote">Use remote server</string>
-    <string name="settings_use_remote_sub">Turn off to drive the bundled local engine</string>
     <string name="settings_engine_watchdog_label">Engine watchdog</string>
     <string name="settings_engine_watchdog_sub">Keep restarting the engine automatically if it dies</string>
     <string name="rename_torrent">Rename torrent</string>
@@ -1183,16 +1149,6 @@
     <string name="qbt_webtorrent_stun_server">STUN server for WebTorrent NAT traversal</string>
 
     <!-- new: tags / servers / stats / log / RSS / search / pieces / limits / prefs coverage (v5) -->
-    <string name="server_add">Add server</string>
-    <string name="server_edit">Edit server</string>
-    <string name="server_delete_confirm">Delete this server profile?</string>
-    <string name="server_profile_name">Profile name</string>
-    <string name="settings_server_server_info">Server info</string>
-    <string name="settings_server_credentials">Credentials</string>
-    <string name="settings_server_url">URL</string>
-    <string name="settings_server_invalid_url">Invalid URL</string>
-    <string name="settings_server_url_examples">Examples:%1$s</string>
-    <string name="server_profile_empty">No servers configured yet — add one to connect remotely</string>
     <string name="storage_access_title">Allow storage access</string>
     <string name="storage_access_message">Downloads are saved to %1$s. Grant the app access to all files so the engine can write there.</string>
     <string name="storage_access_grant">Grant access</string>

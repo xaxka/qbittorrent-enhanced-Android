@@ -18,11 +18,7 @@ import retrofit2.Response as RetrofitResponse
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 
 /**
  * OkHttp/Retrofit client for the qBittorrent Web API v2.
@@ -87,50 +83,13 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
         val baseUrl = cfg.baseUrl().toHttpUrlOrNull()
             ?: throw QBConnectException("Invalid server address: ${cfg.baseUrl()}")
 
-        val builder = OkHttpClient.Builder()
+        val http = OkHttpClient.Builder()
             .cookieJar(cookieJar)
             .addInterceptor(RefererInterceptor(cfg))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-        // qBC advanced settings: per-server request timeout (seconds), a
-        // Basic-auth gate ahead of the qBittorrent login, and free-form
-        // custom headers ("Name: Value" per line).
-        if (cfg.requestTimeout > 0) {
-            val t = cfg.requestTimeout.toLong()
-            builder.readTimeout(t, TimeUnit.SECONDS)
-            builder.writeTimeout(t, TimeUnit.SECONDS)
-        }
-        if (cfg.basicAuth) {
-            val credentials = okhttp3.Credentials.basic(
-                cfg.basicAuthUsername, cfg.basicAuthPassword,
-            )
-            builder.addInterceptor { chain ->
-                chain.proceed(
-                    chain.request().newBuilder()
-                        .header("Authorization", credentials)
-                        .build()
-                )
-            }
-        }
-        if (cfg.customHeaders.isNotBlank()) {
-            val headers = cfg.customHeaders.lines()
-                .map { it.trim() }
-                .filter { it.contains(':') }
-                .map { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
-                .filter { (name, value) -> name.isNotEmpty() && value.isNotEmpty() }
-            if (headers.isNotEmpty()) {
-                builder.addInterceptor { chain ->
-                    val request = chain.request().newBuilder()
-                    headers.forEach { (name, value) -> request.header(name, value) }
-                    chain.proceed(request.build())
-                }
-            }
-        }
-        if (cfg.trustAllCerts) {
-            applyTrustAll(builder)
-        }
-        val http = builder.build()
+            .build()
 
         val retrofit = Retrofit.Builder()
             .baseUrl(baseUrl)
@@ -209,9 +168,6 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
 
     private suspend fun login() = withContext(Dispatchers.IO) {
         val cfg = configProvider()
-        if (!cfg.isConfigured) {
-            throw QBConnectException("Server is not configured")
-        }
         loggedIn = false
         cookieJar.clear()
         val api = currentService()
@@ -220,7 +176,7 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
         } catch (e: retrofit2.HttpException) {
             throw mapLoginHttpException(e)
         } catch (e: Exception) {
-            throw QBConnectException("Cannot reach ${cfg.displayHost()}: ${e.message}", e)
+            throw QBConnectException("Cannot reach the engine at ${cfg.baseUrl()}: ${e.message}", e)
         }
         if (!response.isSuccessful) {
             when (response.code()) {
@@ -240,7 +196,7 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
             throw QBAuthException("Invalid username or password")
         }
         loggedIn = true
-        Log.d(TAG, "Logged in to ${cfg.displayHost()}")
+        Log.d(TAG, "Logged in to the engine at ${cfg.baseUrl()}")
     }
 
     private fun mapLoginHttpException(e: retrofit2.HttpException): Exception = when (e.code()) {
@@ -284,18 +240,4 @@ class InMemoryCookieJar : CookieJar {
         synchronized(store) { store.filter { it.matches(url) } }
 
     fun clear() = synchronized(store) { store.clear() }
-}
-
-/** Trust-all HTTPS (opt-in in settings, for self-signed certificates). */
-private fun applyTrustAll(builder: OkHttpClient.Builder) {
-    val trustManager = object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-        override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-    }
-    val sslContext = SSLContext.getInstance("TLS").apply {
-        init(null, arrayOf(trustManager), SecureRandom())
-    }
-    builder.sslSocketFactory(sslContext.socketFactory, trustManager)
-    builder.hostnameVerifier { _, _ -> true }
 }

@@ -1,41 +1,21 @@
 package io.github.xixka.qbittorrent.data
 
 /**
- * Connection profile of the remote qBittorrent WebUI API server.
+ * Endpoint of the bundled engine's WebUI API: the loopback address, the
+ * port and the credentials the engine was provisioned with (see
+ * Prefs.serverConfig). The app talks to nothing else.
  */
 data class ServerConfig(
-    val host: String,
     val port: Int = DEFAULT_PORT,
-    val https: Boolean = false,
-    val basePath: String = "",
     val username: String = "admin",
     val password: String = "",
-    val trustAllCerts: Boolean = false,
-    // qBC per-server advanced settings
-    val requestTimeout: Int = 0,
-    val customHeaders: String = "",
-    val basicAuth: Boolean = false,
-    val basicAuthUsername: String = "",
-    val basicAuthPassword: String = "",
 ) {
-    val isConfigured: Boolean get() = host.isNotBlank()
-
-    fun baseUrl(): String = buildString {
-        append(if (https) "https://" else "http://")
-        append(host.trim())
-        if (port in 1..65535) append(":").append(port)
-        val path = basePath.trim().trim('/')
-        if (path.isNotEmpty()) append('/').append(path)
-        append('/')
-    }
-
-    fun displayHost(): String = buildString {
-        append(if (https) "https://" else "http://")
-        append(host.trim())
-        if (port in 1..65535 && port != DEFAULT_PORT) append(":").append(port)
-    }
+    fun baseUrl(): String = "http://$LOCAL_ENGINE_HOST:$port/"
 
     companion object {
+        /** Loopback address the bundled engine's WebUI is reached on. */
+        const val LOCAL_ENGINE_HOST = "127.0.0.1"
+
         const val DEFAULT_PORT = 8080
     }
 }

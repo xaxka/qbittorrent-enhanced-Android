@@ -24,13 +24,8 @@ import io.github.xixka.qbittorrent.databinding.DialogPeerDetailsBinding
 import io.github.xixka.qbittorrent.databinding.FragmentPeersBinding
 import io.github.xixka.qbittorrent.model.Peer
 import io.github.xixka.qbittorrent.util.Format
-import okhttp3.OkHttpClient
 import kotlinx.coroutines.launch
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.Locale
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 
 /**
  * Peers tab, qBC TorrentPeersTab parity: peer cards, tap = details dialog,
@@ -71,17 +66,11 @@ class PeersFragment : Fragment() {
 
         // qBC PeerItem: country flags are fetched from the engine's WebUI
         // static files (images/flags/{cc}.svg) and SVG-decoded by Coil.
-        // Self-signed https servers reuse the trust-all policy the API
-        // client already applies.
-        val serverConfig = ServiceLocator.prefs(requireContext()).serverConfig()
-        val flagBase = serverConfig.baseUrl()
+        val flagBase = ServiceLocator.prefs(requireContext()).serverConfig().baseUrl()
         // build the loader once per fragment instance: each one carries its
         // own OkHttp pool/threads, and view recreations would pile them up
         val loader = flagLoader ?: ImageLoader.Builder(requireContext())
             .components { add(SvgDecoder.Factory()) }
-            .apply {
-                if (serverConfig.trustAllCerts) okHttpClient(trustAllOkHttpClient())
-            }
             .build()
             .also { flagLoader = it }
         adapter = PeersAdapter(
@@ -328,22 +317,5 @@ class PeersFragment : Fragment() {
         flagLoader?.shutdown()
         flagLoader = null
         super.onDestroy()
-    }
-
-    /** Trust-all HTTPS for flag requests on self-signed servers — the same
-     *  opt-in policy QBApiClient applies to the API calls. */
-    private fun trustAllOkHttpClient(): OkHttpClient {
-        val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        }
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf(trustManager), SecureRandom())
-        }
-        return OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustManager)
-            .hostnameVerifier { _, _ -> true }
-            .build()
     }
 }
