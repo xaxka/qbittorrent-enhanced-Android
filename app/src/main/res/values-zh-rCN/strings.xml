@@ -1153,6 +1153,34 @@
     <string name="qbt_hostname_cache_ttl">主机名解析缓存 TTL（秒）</string>
     <string name="qbt_idn_support">支持国际化域名（IDN）</string>
 
+    <!-- qBittorrent-Enhanced 5.3 偏好设置键 -->
+    <string name="qbt_torrent_backup_enabled">保留 .torrent 文件的备份副本</string>
+    <string name="qbt_torrent_backup_dir">.torrent 文件的备份文件夹</string>
+    <string name="qbt_torrent_backup_finished_enabled">种子完成后，将备份移动到</string>
+    <string name="qbt_torrent_backup_finished_dir">已完成种子的备份文件夹</string>
+    <string name="qbt_torrent_backup_remove">移除种子时删除备份</string>
+    <string name="qbt_mail_encryption">SMTP 加密</string>
+    <string name="qbt_mail_encryption_none">无</string>
+    <string name="qbt_mail_encryption_starttls">STARTTLS</string>
+    <string name="qbt_mail_encryption_smtps">SSL/TLS</string>
+    <string name="qbt_share_limits_mode">分享限制判定条件</string>
+    <string name="qbt_share_limits_any">以上任意一项</string>
+    <string name="qbt_share_limits_all">以上所有项</string>
+    <string name="qbt_i2p_pex">启用 I2P 对等节点交换（I2P PeX）（需要重启）</string>
+    <string name="qbt_i2p_inbound_length_variance">I2P 传入长度偏差</string>
+    <string name="qbt_i2p_outbound_length_variance">I2P 传出长度偏差</string>
+    <string name="qbt_sessions_count_limit">会话数量限制（0 = 无限制）</string>
+    <string name="qbt_confirm_remove_all_tags">移除所有标签时确认</string>
+    <string name="qbt_confirm_remove_tracker_everywhere">从所有种子移除 Tracker 时确认</string>
+    <string name="qbt_store_search_jobs">保存搜索标签页</string>
+    <string name="qbt_store_search_job_results">同时保存搜索结果</string>
+    <string name="qbt_start_paused">以暂停状态启动 BitTorrent 会话</string>
+    <string name="qbt_shutdown_timeout_sec">会话关闭超时（秒，-1 = 无限制）</string>
+    <string name="qbt_max_outstanding_block_requests">来自单个节点的最大未完成块请求数</string>
+    <string name="qbt_multi_connections_peer_id">允许来自同一节点 ID 的多个连接</string>
+    <string name="qbt_seeding_outgoing_connections">做种时允许传出连接</string>
+    <string name="qbt_webtorrent_stun_server">用于 WebTorrent NAT 穿透的 STUN 服务器</string>
+
     <!-- new: tags / servers / stats / log / RSS / search / pieces / limits / prefs coverage (v5) -->
     <string name="server_add">添加服务器</string>
     <string name="server_edit">编辑服务器</string>

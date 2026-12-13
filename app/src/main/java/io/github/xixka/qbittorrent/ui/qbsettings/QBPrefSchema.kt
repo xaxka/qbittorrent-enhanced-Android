@@ -116,6 +116,13 @@ object QBPrefSchema {
             header(R.string.qbt_export_section),
             field("export_dir", R.string.qbt_export_dir, PrefKind.TEXT),
             field("export_dir_fin", R.string.qbt_export_dir_fin, PrefKind.TEXT),
+            // qB >= 5.3 replaced the two export paths above (kept for older
+            // engines) with managed backup copies of the .torrent files
+            field("torrent_files_backup_enabled", R.string.qbt_torrent_backup_enabled, PrefKind.BOOL, def = false),
+            field("torrent_files_backup_dir", R.string.qbt_torrent_backup_dir, PrefKind.TEXT),
+            field("torrent_files_finished_backup_dir_enabled", R.string.qbt_torrent_backup_finished_enabled, PrefKind.BOOL, def = false),
+            field("torrent_files_finished_backup_dir", R.string.qbt_torrent_backup_finished_dir, PrefKind.TEXT),
+            field("remove_torrent_file_backup", R.string.qbt_torrent_backup_remove, PrefKind.BOOL, def = false),
             header(R.string.qbt_autorun_section),
             field("autorun_enabled", R.string.qbt_autorun_enabled, PrefKind.BOOL, def = false),
             field("autorun_program", R.string.qbt_autorun_program, PrefKind.TEXT),
@@ -144,6 +151,14 @@ object QBPrefSchema {
             field("mail_notification_email", R.string.qbt_mail_email, PrefKind.TEXT),
             field("mail_notification_smtp", R.string.qbt_mail_smtp, PrefKind.TEXT),
             field("mail_notification_ssl_enabled", R.string.qbt_mail_ssl, PrefKind.BOOL, def = false),
+            // qB >= 5.3 replaced the SSL switch above (kept for older engines)
+            field(
+                "mail_notification_encryption_type",
+                R.string.qbt_mail_encryption,
+                PrefKind.DROPDOWN,
+                def = "SMTPS",
+                options = listOf(opt("None", R.string.qbt_mail_encryption_none), opt("STARTTLS", R.string.qbt_mail_encryption_starttls), opt("SMTPS", R.string.qbt_mail_encryption_smtps)),
+            ),
             field("mail_notification_auth_enabled", R.string.qbt_mail_auth, PrefKind.BOOL, def = false),
             field("mail_notification_username", R.string.qbt_mail_username, PrefKind.TEXT),
             field("mail_notification_password", R.string.qbt_mail_password, PrefKind.TEXT),
@@ -274,6 +289,15 @@ object QBPrefSchema {
                 def = 60,
                 min = 0L,
             ),
+            // qB >= 5.3: whether any or all of the enabled limits must be
+            // reached (MatchAny is the behaviour of older engines)
+            field(
+                "share_limits_mode",
+                R.string.qbt_share_limits_mode,
+                PrefKind.DROPDOWN,
+                def = "MatchAny",
+                options = listOf(opt("MatchAny", R.string.qbt_share_limits_any), opt("MatchAll", R.string.qbt_share_limits_all)),
+            ),
             header(R.string.qbt_bt_tracker_section),
             field("enable_embedded_tracker", R.string.qbt_embedded_tracker, PrefKind.BOOL, def = false),
             field(
@@ -345,6 +369,7 @@ object QBPrefSchema {
             field("i2p_address", R.string.qbt_i2p_address, PrefKind.TEXT),
             field("i2p_port", R.string.qbt_i2p_port, PrefKind.INT, def = 7656, min = 0L, max = 65535L),
             field("i2p_mixed_mode", R.string.qbt_i2p_mixed, PrefKind.BOOL, def = false),
+            field("i2p_pex_enabled", R.string.qbt_i2p_pex, PrefKind.BOOL, def = true),
             field(
                 "i2p_inbound_quantity",
                 R.string.qbt_i2p_inbound_quantity,
@@ -363,6 +388,8 @@ object QBPrefSchema {
             ),
             field("i2p_inbound_length", R.string.qbt_i2p_inbound_length, PrefKind.INT, def = 3, min = 0L, max = 7L),
             field("i2p_outbound_length", R.string.qbt_i2p_outbound_length, PrefKind.INT, def = 3, min = 0L, max = 7L),
+            field("i2p_inbound_length_variance", R.string.qbt_i2p_inbound_length_variance, PrefKind.INT, def = 0, min = -7L, max = 7L),
+            field("i2p_outbound_length_variance", R.string.qbt_i2p_outbound_length_variance, PrefKind.INT, def = 0, min = -7L, max = 7L),
             field("connection_speed", R.string.qbt_connection_speed, PrefKind.INT, def = 0, min = 0L),
             field("outgoing_ports_min", R.string.qbt_outgoing_ports_min, PrefKind.INT, def = 0, min = 0L, max = 65535L),
             field("outgoing_ports_max", R.string.qbt_outgoing_ports_max, PrefKind.INT, def = 0, min = 0L, max = 65535L),
@@ -406,6 +433,7 @@ object QBPrefSchema {
             field("web_ui_max_auth_fail_count", R.string.qbt_max_auth_fails, PrefKind.INT, def = 5, min = 0L),
             field("web_ui_ban_duration", R.string.qbt_ban_duration_sec, PrefKind.INT, def = 3600, min = 0L),
             field("web_ui_session_timeout", R.string.qbt_session_timeout_sec, PrefKind.INT, def = 3600, min = 0L),
+            field("web_ui_sessions_count_limit", R.string.qbt_sessions_count_limit, PrefKind.INT, def = 15, min = 0L),
             header(R.string.qbt_webui_security_section),
             field("web_ui_csrf_protection_enabled", R.string.qbt_csrf_protection, PrefKind.BOOL, def = true),
             field(
@@ -506,6 +534,13 @@ object QBPrefSchema {
             header(R.string.qbt_adv_behavior_section),
             field("confirm_torrent_deletion", R.string.qbt_confirm_deletion, PrefKind.BOOL, def = true),
             field("confirm_torrent_recheck", R.string.qbt_confirm_recheck, PrefKind.BOOL, def = true),
+            // qB >= 5.3
+            field("confirm_remove_all_tags", R.string.qbt_confirm_remove_all_tags, PrefKind.BOOL, def = true),
+            field("confirm_remove_tracker_from_all_torrents", R.string.qbt_confirm_remove_tracker_everywhere, PrefKind.BOOL, def = true),
+            field("store_search_jobs", R.string.qbt_store_search_jobs, PrefKind.BOOL, def = false),
+            field("store_search_job_results", R.string.qbt_store_search_job_results, PrefKind.BOOL, def = false),
+            field("start_paused", R.string.qbt_start_paused, PrefKind.BOOL, def = false),
+            field("shutdown_timeout", R.string.qbt_shutdown_timeout_sec, PrefKind.INT, def = -1, min = -1L),
             field("delete_torrent_content_files", R.string.qbt_delete_content_default, PrefKind.BOOL, def = false),
             field("resolve_peer_countries", R.string.qbt_resolve_peer_countries, PrefKind.BOOL, def = true),
             field("resolve_peer_host_names", R.string.qbt_resolve_peer_hostnames, PrefKind.BOOL, def = false),
@@ -555,6 +590,7 @@ object QBPrefSchema {
             header(R.string.qbt_section_libtorrent_limits),
             field("file_pool_size", R.string.qbt_file_pool_size, PrefKind.INT, def = 40, min = 0L),
             field("request_queue_size", R.string.qbt_request_queue_size, PrefKind.INT, def = 500, min = 0L),
+            field("max_outstanding_block_requests", R.string.qbt_max_outstanding_block_requests, PrefKind.INT, def = 2000, min = 0L),
             field("save_statistics_interval", R.string.qbt_save_stats_interval, PrefKind.INT, def = 60, min = 0L),
             header(R.string.qbt_section_memory_legacy),
             field("disk_cache", R.string.qbt_disk_cache, PrefKind.INT, def = -1),
@@ -611,6 +647,9 @@ object QBPrefSchema {
             ),
             field("enable_coalesce_read_write", R.string.qbt_coalesce_read_write, PrefKind.BOOL, def = false),
             field("enable_multi_connections_from_same_ip", R.string.qbt_multi_connections, PrefKind.BOOL, def = false),
+            field("enable_multi_connections_from_same_peer_id", R.string.qbt_multi_connections_peer_id, PrefKind.BOOL, def = false),
+            field("seeding_outgoing_connections", R.string.qbt_seeding_outgoing_connections, PrefKind.BOOL, def = true),
+            field("webtorrent_stun_server", R.string.qbt_webtorrent_stun_server, PrefKind.TEXT),
             field("enable_piece_extent_affinity", R.string.qbt_piece_extent_affinity, PrefKind.BOOL, def = false),
             field("enable_upload_suggestions", R.string.qbt_upload_suggestions, PrefKind.BOOL, def = false),
             field("block_peers_on_privileged_ports", R.string.qbt_block_privileged_ports, PrefKind.BOOL, def = false),

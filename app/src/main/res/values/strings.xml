@@ -1154,6 +1154,34 @@
     <string name="qbt_hostname_cache_ttl">Hostname resolver cache TTL (seconds)</string>
     <string name="qbt_idn_support">Support internationalized domain names (IDN)</string>
 
+    <!-- qBittorrent-Enhanced 5.3 preference keys -->
+    <string name="qbt_torrent_backup_enabled">Keep backup copies of .torrent files</string>
+    <string name="qbt_torrent_backup_dir">Backup folder for .torrent files</string>
+    <string name="qbt_torrent_backup_finished_enabled">When torrent finishes, move backup to</string>
+    <string name="qbt_torrent_backup_finished_dir">Backup folder for finished torrents</string>
+    <string name="qbt_torrent_backup_remove">Remove backup when removing torrent</string>
+    <string name="qbt_mail_encryption">SMTP encryption</string>
+    <string name="qbt_mail_encryption_none">None</string>
+    <string name="qbt_mail_encryption_starttls">STARTTLS</string>
+    <string name="qbt_mail_encryption_smtps">SSL/TLS</string>
+    <string name="qbt_share_limits_mode">Share limit condition</string>
+    <string name="qbt_share_limits_any">Any of the above</string>
+    <string name="qbt_share_limits_all">All the above</string>
+    <string name="qbt_i2p_pex">Enable I2P Peer Exchange (PeX) (requires restart)</string>
+    <string name="qbt_i2p_inbound_length_variance">I2P inbound length variance</string>
+    <string name="qbt_i2p_outbound_length_variance">I2P outbound length variance</string>
+    <string name="qbt_sessions_count_limit">Sessions count limit (0 = unlimited)</string>
+    <string name="qbt_confirm_remove_all_tags">Confirm removing all tags</string>
+    <string name="qbt_confirm_remove_tracker_everywhere">Confirm removing a tracker from all torrents</string>
+    <string name="qbt_store_search_jobs">Save search tabs</string>
+    <string name="qbt_store_search_job_results">Also save search results</string>
+    <string name="qbt_start_paused">Start BitTorrent session paused</string>
+    <string name="qbt_shutdown_timeout_sec">Session shutdown timeout (seconds, -1 = unlimited)</string>
+    <string name="qbt_max_outstanding_block_requests">Max outstanding block requests from a peer</string>
+    <string name="qbt_multi_connections_peer_id">Allow multiple connections from the same peer ID</string>
+    <string name="qbt_seeding_outgoing_connections">Allow outgoing connections when seeding</string>
+    <string name="qbt_webtorrent_stun_server">STUN server for WebTorrent NAT traversal</string>
+
     <!-- new: tags / servers / stats / log / RSS / search / pieces / limits / prefs coverage (v5) -->
     <string name="server_add">Add server</string>
     <string name="server_edit">Edit server</string>

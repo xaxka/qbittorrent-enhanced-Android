@@ -30,6 +30,13 @@ Regenerating the reference list when QBT_REF changes:
     open('config/qb_enhanced_prefs_required.txt', 'w').write(
         '\n'.join(sorted(get & put)) + '\n')
     EOF
+
+The regexes only see inline string literals. A key that upstream
+references through a named constant (qBittorrent >= 5.3:
+KEY_CONFIRM_REMOVE_ALL_TAGS / KEY_CONFIRM_REMOVE_TRACKER_FROM_ALL_TORRENTS
+in appcontroller.cpp) stays out of the list, so look for new `const QString
+KEY_*` definitions next to preferencesAction() after a QBT_REF bump and add
+their keys to the schema by hand.
 """
 import re
 import sys
