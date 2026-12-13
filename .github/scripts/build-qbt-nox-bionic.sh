@@ -396,8 +396,13 @@ build_qt_android() {
   rm -rf "$src"
   if [ ! -d "$src" ]; then
     local major="${QT_VER%.*}"
-    fetch "https://download.qt.io/official_releases/qt/$major/$QT_VER/submodules/qtbase-everywhere-src-$QT_VER.tar.xz" \
-      "$DL_DIR/qtbase-$QT_VER.tar.xz"
+    local tarball="qtbase-everywhere-src-$QT_VER.tar.xz"
+    # Qt 会把停止维护的版本从 official_releases 挪到 archive（6.8.3 的
+    # official_releases 路径已返回 404）：先取 official_releases，404 时回退 archive
+    fetch "https://download.qt.io/official_releases/qt/$major/$QT_VER/submodules/$tarball" \
+      "$DL_DIR/qtbase-$QT_VER.tar.xz" ||
+      fetch "https://download.qt.io/archive/qt/$major/$QT_VER/submodules/$tarball" \
+        "$DL_DIR/qtbase-$QT_VER.tar.xz"
     mkdir -p "$src"
     tar -xJf "$DL_DIR/qtbase-$QT_VER.tar.xz" --strip-components=1 -C "$src"
   fi
