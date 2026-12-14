@@ -1272,28 +1272,85 @@ install_output() {
 
 # ---------------------------------------------------------------- CPython payload
 #
-# 静态扩展开关的正确性必须在这里显式验证：_ssl/_hashlib/_socket/select/zlib/
-# _bz2/_lzma/_json/pyexpat/_elementtree 的 PyInit_* 符号应出现在未 strip 的
-# 解释器里（它们通过 PyImport_Inittab 被引用，不会被 --gc-sections 丢掉）。
-# 这也间接证明 libssl/libcrypto/libbz2/liblzma/zlib 是静态链入而非 NEEDED。
+# 静态扩展开关的正确性必须在这里显式验证：
+#   1. makesetup 生成的 Modules/config.c 里 _PyImport_Inittab 必须有
+#      {"_ssl", PyInit__ssl} 等条目（静态 builtin 表，而不是 lib-dynload）；
+#   2. 对应的 PyInit_* 必须真的定义在解释器 ELF 里（链接证据）。
+# 符号检查要从 llvm-nm 一次性写入文件再 grep：直接 `llvm-nm | grep -q`
+# 时 grep 命中即退出，llvm-nm 收到 SIGPIPE（141），顶层 set -o pipefail 会把
+# “找到了”误判成失败（CI 上十个符号全报缺失就是这个原因）。
+# 优先检查未 strip 的构建树 python，安装副本仅作回退（make install 在
+# Linux 分支只做 install -c，不会 strip；macOS/framework 分支才有 -s）。
 verify_python_static_modules() {
   local bin="$1"
-  local missing=()
-  local sym
-  for sym in \
-    PyInit__ssl PyInit__hashlib PyInit__socket PyInit_select PyInit_zlib \
-    PyInit__bz2 PyInit__lzma PyInit__json PyInit_pyexpat PyInit__elementtree
-  do
-    if ! "$PY_NM" "$bin" 2>/dev/null | grep -Eq "[TtWw] ${sym}$"; then
-      missing+=("$sym")
-    fi
-  done
-  if [ "${#missing[@]}" -ne 0 ]; then
-    echo "ERROR: CPython 静态扩展缺失符号: ${missing[*]}" >&2
-    echo "       构建没有按 MODULE_BUILDTYPE=static 完成，拒绝产出 payload。" >&2
+  local config_c="${2:-}"
+  local modules=(
+    _ssl _hashlib _socket select zlib _bz2 _lzma _json pyexpat _elementtree
+  )
+  local missing_inittab=()
+  local missing_symbols=()
+  local mod sym nm_lines
+  local nm_out="$WORK_DIR/python-nm-$ABI.txt"
+  local nm_err="$WORK_DIR/python-nm-$ABI.err"
+  mkdir -p "$WORK_DIR"
+
+  test -x "$bin" || { echo "ERROR: missing CPython binary: $bin" >&2; exit 1; }
+
+  if [ -n "$config_c" ] && [ -f "$config_c" ]; then
+    for mod in "${modules[@]}"; do
+      if ! grep -Fq "{\"$mod\", PyInit_$mod}," "$config_c"; then
+        missing_inittab+=("$mod")
+      fi
+    done
+  else
+    echo "NOTE: 生成的 Modules/config.c 不在当前构建树/prefix 中；本次以未 strip 解释器的符号表为准。" >&2
+  fi
+
+  if ! "$PY_NM" --defined-only "$bin" >"$nm_out" 2>"$nm_err"; then
+    echo "ERROR: llvm-nm 无法读取 $bin" >&2
+    sed -n '1,20p' "$nm_err" >&2 || true
     exit 1
   fi
-  echo "CPython 静态扩展符号检查通过（ssl/hashlib/socket/select/zlib/bz2/lzma/json/xml）" >&2
+  nm_lines="$(wc -l < "$nm_out")"
+  if [ "$nm_lines" -eq 0 ]; then
+    # .symtab 被 strip 时仍可从 .dynsym 证明符号被定义在二进制里（链接时
+    # LINKFORSHARED 带 -Xlinker -export-dynamic）。这只作为缓存回退。
+    if "$PY_NM" --dynamic --defined-only "$bin" >"$nm_out" 2>"$nm_err"; then
+      nm_lines="$(wc -l < "$nm_out")"
+    fi
+  fi
+  if [ "$nm_lines" -eq 0 ]; then
+    echo "ERROR: $bin 没有符号表（可能已被 strip），无法证明静态扩展已链接。" >&2
+    file "$bin" >&2 || true
+    exit 1
+  fi
+
+  for mod in "${modules[@]}"; do
+    sym="PyInit_$mod"
+    if ! grep -Eq "[[:space:]][TtWw][[:space:]]${sym}$" "$nm_out"; then
+      missing_symbols+=("$sym")
+    fi
+  done
+
+  if [ "${#missing_inittab[@]}" -ne 0 ] || [ "${#missing_symbols[@]}" -ne 0 ]; then
+    echo "ERROR: CPython 静态扩展验证失败（拒绝产出 payload）" >&2
+    if [ "${#missing_inittab[@]}" -ne 0 ]; then
+      echo "  未进入静态 _PyImport_Inittab: ${missing_inittab[*]}" >&2
+    fi
+    if [ "${#missing_symbols[@]}" -ne 0 ]; then
+      echo "  解释器未定义符号: ${missing_symbols[*]}" >&2
+    fi
+    echo "---- file ($bin) ----" >&2
+    file "$bin" >&2 || true
+    echo "---- llvm-nm: $nm_lines symbols; PyInit_* (first 60) ----" >&2
+    grep -m 60 -E "[[:space:]][TtWw][[:space:]]PyInit_" "$nm_out" >&2 || true
+    if [ -n "$config_c" ] && [ -f "$config_c" ]; then
+      echo "---- static inittab in $config_c (first 60) ----" >&2
+      grep -m 60 -E '\{"[^"]+", PyInit_' "$config_c" >&2 || true
+    fi
+    exit 1
+  fi
+  echo "CPython 静态扩展检查通过（静态 inittab + 未 strip 符号表: ssl/hashlib/socket/select/zlib/bz2/lzma/json/xml）" >&2
 }
 
 install_python_runtime() {
@@ -1313,6 +1370,19 @@ install_python_runtime() {
     exit 1
   fi
 
+  # 优先用构建树里未 strip 的 python；config.c 也用构建树生成的那份。
+  # prefix 缓存命中时构建树可能不存在，回退到安装副本和已安装的 config.c
+  # （调用放在裁剪 config-* 之前，缓存里有该文件时可作为权威 inittab 证据）。
+  local verify_bin="$raw"
+  local verify_config="$stdlib/config-$PYTHON_MAJOR_MINOR/config.c"
+  if [ -x "$WORK_DIR/cpython/python" ]; then
+    verify_bin="$WORK_DIR/cpython/python"
+  fi
+  if [ -f "$WORK_DIR/cpython/Modules/config.c" ]; then
+    verify_config="$WORK_DIR/cpython/Modules/config.c"
+  fi
+  verify_python_static_modules "$verify_bin" "$verify_config"
+
   # 精简标准库（搜索插件不需要测试、GUI、打包工具）。venv/ensurepip 依赖
   # pip/wheel；site-packages 是空目录/污染源；config-* 是构建元数据。
   local junk
@@ -1325,8 +1395,6 @@ install_python_runtime() {
   find "$stdlib" -type d \( -name test -o -name tests \) -prune -exec rm -rf {} +
   find "$stdlib" -type d -name '__pycache__' -prune -exec rm -rf {} +
   find "$stdlib" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
-
-  verify_python_static_modules "$raw"
 
   local out="$OUT_DIR/$ABI/libpython$PYTHON_MAJOR_MINOR.so"
   mkdir -p "$OUT_DIR/$ABI"
