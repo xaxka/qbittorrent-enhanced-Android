@@ -44,6 +44,14 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <include
+                    android:id="@+id/python_runtime_banner"
+                    layout="@layout/view_python_runtime_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="16dp"
+                    android:layout_marginTop="8dp" />
+
                 <!-- qBC: query + category column, 16dp sides, 8dp top/spacing -->
                 <LinearLayout
                     android:layout_width="match_parent"

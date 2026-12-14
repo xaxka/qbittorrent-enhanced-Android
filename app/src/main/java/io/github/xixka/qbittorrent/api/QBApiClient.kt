@@ -122,7 +122,7 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
             if (e.code() == 403 || e.code() == 401) {
                 checked(reloginAndRetry(block))
             } else {
-                throw QBApiException(errorMessage(e.code(), e.response()?.errorBody()?.string()), e.code())
+                throw apiError(e.code(), e.response()?.errorBody()?.string())
             }
         }
     }
@@ -139,7 +139,7 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
         return try {
             block(currentService())
         } catch (e: HttpException) {
-            throw QBApiException(errorMessage(e.code(), e.response()?.errorBody()?.string()), e.code())
+            throw apiError(e.code(), e.response()?.errorBody()?.string())
         }
     }
 
@@ -147,20 +147,28 @@ class QBApiClient(private val configProvider: () -> ServerConfig) {
     private fun <T> checked(result: T): T {
         if (result is RetrofitResponse<*> && !result.isSuccessful) {
             val body = runCatching { result.errorBody()?.string() }.getOrNull()
-            throw QBApiException(errorMessage(result.code(), body), result.code())
+            throw apiError(result.code(), body)
         }
         return result
     }
 
     /**
-     * Builds the exception message from the server's error body when it has
-     * one (qB API errors like "Python must be installed to use the Search
-     * Engine." arrive as plain-text bodies) — falling back to the generic
-     * "Server error HTTP <code>".
+     * Builds the exception from the server's error body (plain-text bodies
+     * such as "Python must be installed to use the Search Engine." and
+     * "Plugin … is not supported.") and classifies the two actionable search
+     * failures. Everything else remains a generic [QBApiException] with the
+     * previous message/fallback behaviour.
      */
-    private fun errorMessage(code: Int, body: String?): String {
-        val text = body?.trim().orEmpty()
-        return if (text.isNotEmpty()) text.take(300) else "Server error HTTP $code"
+    private fun apiError(code: Int, body: String?): QBApiException {
+        val text = body?.trim().orEmpty().take(300)
+        return when {
+            QBErrorClassifier.isPythonRuntimeError(code, text) ->
+                QBPythonRuntimeException(text, code)
+            QBErrorClassifier.isPluginNotSupported(text) ->
+                QBPluginNotSupportedException(text, code)
+            text.isNotEmpty() -> QBApiException(text, code)
+            else -> QBApiException("Server error HTTP $code", code)
+        }
     }
 
     private fun Any?.isAuthExpired(): Boolean =

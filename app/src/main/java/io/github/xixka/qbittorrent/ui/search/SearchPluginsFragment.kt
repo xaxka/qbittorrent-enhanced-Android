@@ -78,6 +78,14 @@ class SearchPluginsFragment : Fragment() {
         )
 
         binding.swipeRefresh.setOnRefreshListener { load() }
+
+        bindPythonRuntimeBanner(
+            binding.pythonRuntimeBanner.root,
+            binding.pythonRuntimeBanner.runtimeBannerText,
+            viewLifecycleOwner,
+            requireContext(),
+        )
+
         load()
     }
 
@@ -88,9 +96,12 @@ class SearchPluginsFragment : Fragment() {
 
     private fun load() {
         lifecycleScope.launch {
-            plugins = runCatching {
-                ServiceLocator.repository(requireContext()).searchPlugins()
+            val appContext = requireContext().applicationContext
+            val loaded = runCatching {
+                ServiceLocator.repository(appContext).searchPlugins()
             }.getOrDefault(emptyList())
+            if (_binding == null) return@launch
+            plugins = loaded
             // staged entries for gone plugins are meaningless
             stagedDelete.removeAll { name -> plugins.none { it.name == name } }
             stagedEnabled.keys.removeAll { name -> plugins.none { it.name == name } }
@@ -104,21 +115,29 @@ class SearchPluginsFragment : Fragment() {
         if (stagedEnabled.isEmpty() && stagedDelete.isEmpty()) return
         lifecycleScope.launch {
             val repo = ServiceLocator.repository(requireContext())
-            var ok = true
+            var failure: Throwable? = null
+            fun record(result: Result<*>) {
+                if (result.isFailure) failure = failure ?: result.exceptionOrNull()
+            }
             val enableOn = stagedEnabled.filterValues { it }.keys.toList()
             val enableOff = stagedEnabled.filterValues { !it }.keys.toList()
             if (enableOn.isNotEmpty()) {
-                ok = runCatching { repo.searchEnablePlugin(enableOn, true) }.isSuccess && ok
+                record(runCatching { repo.searchEnablePlugin(enableOn, true) })
             }
             if (enableOff.isNotEmpty()) {
-                ok = runCatching { repo.searchEnablePlugin(enableOff, false) }.isSuccess && ok
+                record(runCatching { repo.searchEnablePlugin(enableOff, false) })
             }
             if (stagedDelete.isNotEmpty()) {
-                ok = runCatching { repo.searchUninstallPlugin(stagedDelete.toList()) }.isSuccess && ok
+                record(runCatching { repo.searchUninstallPlugin(stagedDelete.toList()) })
             }
             stagedEnabled.clear()
             stagedDelete.clear()
-            snackbar(if (ok) R.string.search_plugins_saved else R.string.rss_action_failed)
+            val error = failure
+            if (error == null) {
+                snackbar(R.string.search_plugins_saved)
+            } else {
+                snackbarFailure(error, R.string.rss_action_failed)
+            }
             load()
         }
     }
@@ -149,10 +168,16 @@ class SearchPluginsFragment : Fragment() {
             if (sources.isNotEmpty()) {
                 dialog.dismiss()
                 lifecycleScope.launch {
+                    val appContext = requireContext().applicationContext
                     val result = runCatching {
-                        ServiceLocator.repository(requireContext()).searchInstallPlugin(sources)
+                        ServiceLocator.repository(appContext).searchInstallPlugin(sources)
                     }
-                    snackbar(if (result.isSuccess) R.string.search_plugin_installed else R.string.rss_action_failed)
+                    val error = result.exceptionOrNull()
+                    if (error == null) {
+                        snackbar(R.string.search_plugin_installed)
+                    } else {
+                        snackbarFailure(error, R.string.rss_action_failed)
+                    }
                     // the engine needs a moment before the new plugin shows up
                     delay(1000)
                     load()
@@ -165,10 +190,16 @@ class SearchPluginsFragment : Fragment() {
 
     private fun updatePlugins() {
         lifecycleScope.launch {
+            val appContext = requireContext().applicationContext
             val result = runCatching {
-                ServiceLocator.repository(requireContext()).searchUpdatePlugins()
+                ServiceLocator.repository(appContext).searchUpdatePlugins()
             }
-            snackbar(if (result.isSuccess) R.string.search_plugin_updated else R.string.rss_action_failed)
+            val error = result.exceptionOrNull()
+            if (error == null) {
+                snackbar(R.string.search_plugin_updated)
+            } else {
+                snackbarFailure(error, R.string.rss_action_failed)
+            }
             delay(1000)
             load()
         }
@@ -177,6 +208,16 @@ class SearchPluginsFragment : Fragment() {
     private fun snackbar(res: Int) {
         _binding ?: return
         Snackbar.make(binding.root, res, Snackbar.LENGTH_SHORT).show()
+    }
+
+    /** Engine / runtime failure with a localized, actionable message. */
+    private fun snackbarFailure(error: Throwable, fallbackRes: Int) {
+        _binding ?: return
+        Snackbar.make(
+            binding.root,
+            error.pluginActionFailureMessage(requireContext(), fallbackRes),
+            Snackbar.LENGTH_LONG,
+        ).show()
     }
 
     private inner class PluginAdapter :

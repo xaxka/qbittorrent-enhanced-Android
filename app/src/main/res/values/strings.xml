@@ -1020,6 +1020,31 @@
     <string name="search_size_unit_tib">TiB</string>
     <string name="search_size_unit_pib">PiB</string>
     <string name="search_size_unit_eib">EiB</string>
+
+    <!-- Bundled Python runtime (search engine) -->
+    <string name="python_runtime_title">Python runtime</string>
+    <string name="python_runtime_status_ready">Ready (Python %1$s)</string>
+    <string name="python_runtime_status_ready_generic">Ready</string>
+    <string name="python_runtime_status_missing">Missing</string>
+    <string name="python_runtime_status_failed">Self-test failed</string>
+    <string name="python_runtime_status_testing">Checking…</string>
+    <string name="python_runtime_status_unknown">Not checked yet</string>
+    <string name="python_runtime_value_unknown">not available</string>
+    <string name="python_runtime_detail_status">Status: %1$s</string>
+    <string name="python_runtime_detail_interpreter">Interpreter: %1$s</string>
+    <string name="python_runtime_detail_version">Version: %1$s</string>
+    <string name="python_runtime_detail_stdlib">Standard library: %1$s (%2$s)</string>
+    <string name="python_runtime_detail_stdlib_missing">Standard library: %1$s (missing)</string>
+    <string name="python_runtime_detail_selftest">Self-test: %1$s</string>
+    <string name="python_runtime_detail_output">Output:\n%1$s</string>
+    <string name="python_runtime_selftest_passed">passed</string>
+    <string name="python_runtime_selftest_failed">failed</string>
+    <string name="python_runtime_selftest_not_run">not run</string>
+    <string name="python_runtime_banner_missing">The bundled Python runtime is missing, so search plugins cannot run. Reinstall the app to restore it.</string>
+    <string name="python_runtime_banner_failed">The bundled Python runtime failed its self-test, so search plugins may not work. Reinstall the app, or open Settings → Python runtime for diagnostics.</string>
+    <string name="search_error_python_runtime">Search needs the bundled Python runtime, but it is missing or broken. Reinstall the app to restore search plugins.</string>
+    <string name="search_error_plugin_not_supported">This plugin is not supported by the current qBittorrent search engine. Try an official plugin and update the app.</string>
+    <string name="search_error_server">The search engine rejected the request. Try again, or check the engine log for details.</string>
     <string name="qbt_section_deleting">When removing torrents</string>
     <string name="qbt_remove_option_trash">Move files to trash (if possible)</string>
     <string name="qbt_remove_option_delete">Delete files permanently</string>

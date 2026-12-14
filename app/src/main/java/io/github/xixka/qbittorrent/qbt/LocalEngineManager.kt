@@ -41,6 +41,10 @@ object LocalEngineManager {
     private val processRef = AtomicReference<Process?>(null)
     private val running = AtomicBoolean(false)
 
+    /** Exported system CA bundle, reused across engine restarts and the Python self-test. */
+    @Volatile
+    private var cachedCaBundle: File? = null
+
     /** Serializes start()/stop(): two racing starts must never orphan a process. */
     private val lifecycleMutex = Mutex()
 
@@ -53,10 +57,27 @@ object LocalEngineManager {
 
     fun isSupported(context: Context): Boolean = binaryFile(context)?.isFile == true
 
+    /**
+     * Environment shared by every child process the app spawns: the engine
+     * and the Python runtime self-test. Keeping it in one place guarantees
+     * the self-test exercises the same loader path, temp dirs and CA bundle
+     * as qBittorrent's Python invocations.
+     */
+    internal fun childEnvironment(context: Context): MutableMap<String, String> {
+        val ctx = context.applicationContext
+        val tmpDir = File(ctx.cacheDir, "nox-tmp").apply { mkdirs() }
+        val env = mutableMapOf<String, String>()
+        NoxConfig.nativeLibraryDir(ctx)?.absolutePath?.let { env["LD_LIBRARY_PATH"] = it }
+        env["TMPDIR"] = tmpDir.absolutePath
+        env["TEMP"] = tmpDir.absolutePath
+        env["TMP"] = tmpDir.absolutePath
+        env["TZ"] = "UTC"
+        exportCaBundle(ctx)?.let { env["SSL_CERT_FILE"] = it.absolutePath }
+        return env
+    }
+
     fun binaryFile(context: Context): File? =
-        context.applicationInfo?.nativeLibraryDir
-            ?.takeIf { it.isNotBlank() }
-            ?.let { File(it, NoxConfig.BINARY_LIB_NAME) }
+        NoxConfig.nativeLibraryDir(context)?.let { File(it, NoxConfig.BINARY_LIB_NAME) }
 
     fun isRunning(): Boolean = processRef.get()?.isAlive == true
 
@@ -138,6 +159,11 @@ object LocalEngineManager {
             lastError = null
             appendLog("starting qbittorrent-enhanced-nox on port $port")
 
+            // One bounded CPython import self-test per app process. It runs
+            // with the same child environment as the engine, and a failure is
+            // diagnostic only — the engine still starts and torrents work.
+            runCatching { PythonRuntime.ensureSelfTest(ctx) }
+
             val effectiveSave = savePath.ifBlank {
                 io.github.xixka.qbittorrent.data.Prefs.defaultEngineSavePath()
             }
@@ -158,10 +184,7 @@ object LocalEngineManager {
                 password = enginePrefs.enginePassword,
             )
 
-            val nativeDir = File(ctx.applicationInfo.nativeLibraryDir)
             val profileDir = NoxConfig.profileDir(ctx)
-            val tmpDir = File(ctx.cacheDir, "nox-tmp").apply { mkdirs() }
-            val caBundle = exportCaBundle(ctx)
 
             val pb = ProcessBuilder(
                 binaryFile(ctx)!!.absolutePath,
@@ -170,13 +193,8 @@ object LocalEngineManager {
                 "--webui-port=$port",
             ).apply {
                 redirectErrorStream(true)
-                environment()["LD_LIBRARY_PATH"] = nativeDir.absolutePath
+                environment().putAll(childEnvironment(ctx))
                 environment()["HOME"] = profileDir.absolutePath
-                environment()["TMPDIR"] = tmpDir.absolutePath
-                environment()["TEMP"] = tmpDir.absolutePath
-                environment()["TMP"] = tmpDir.absolutePath
-                environment()["TZ"] = "UTC"
-                if (caBundle != null) environment()["SSL_CERT_FILE"] = caBundle.absolutePath
             }
             val proc = pb.start()
             // defensive: never orphan a previous child if one slipped through
@@ -262,21 +280,31 @@ object LocalEngineManager {
     }.getOrNull()
 
     /** Exports the Android system trust store to a PEM bundle for the bare process. */
-    private fun exportCaBundle(context: Context): File? = runCatching {
-        val out = File(context.cacheDir, "nox-ca-bundle.pem")
-        val ks = KeyStore.getInstance("AndroidCAStore")
-        ks.load(null)
-        val sb = StringBuilder()
-        val aliases = ks.aliases()
-        while (aliases.hasMoreElements()) {
-            val cert: Certificate = ks.getCertificate(aliases.nextElement()) ?: continue
-            sb.append("-----BEGIN CERTIFICATE-----\n")
-            sb.append(java.util.Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(cert.encoded))
-            sb.append("\n-----END CERTIFICATE-----\n")
-        }
-        out.writeText(sb.toString())
-        out
-    }.getOrNull()
+    @Synchronized
+    private fun exportCaBundle(context: Context): File? {
+        cachedCaBundle?.takeIf { it.isFile }?.let { return it }
+        return runCatching {
+            val out = File(context.cacheDir, "nox-ca-bundle.pem")
+            val ks = KeyStore.getInstance("AndroidCAStore")
+            ks.load(null)
+            val sb = StringBuilder()
+            val aliases = ks.aliases()
+            while (aliases.hasMoreElements()) {
+                val cert: Certificate = ks.getCertificate(aliases.nextElement()) ?: continue
+                sb.append("-----BEGIN CERTIFICATE-----\n")
+                sb.append(java.util.Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(cert.encoded))
+                sb.append("\n-----END CERTIFICATE-----\n")
+            }
+            out.writeText(sb.toString())
+            cachedCaBundle = out
+            out
+        }.getOrNull()
+    }
+
+    /** Appends a runtime diagnostic line to the engine log ring (bounded). */
+    internal fun appendRuntimeLog(line: String) {
+        appendLog(line.replace('\n', ' ').take(500))
+    }
 
     @Synchronized
     private fun appendLog(line: String) {

@@ -24,10 +24,19 @@
             app:title="@string/search_plugins" />
     </com.google.android.material.appbar.AppBarLayout>
 
+    <include
+        android:id="@+id/python_runtime_banner"
+        layout="@layout/view_python_runtime_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="4dp" />
+
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipe_refresh"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
         <FrameLayout
             android:layout_width="match_parent"
