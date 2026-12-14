@@ -62,7 +62,7 @@ LT_REF="${LT_REF:-2e537ee7afcfa92d02862d81c53db2a363bfdd1e}"
 # 只锁 3.13 系列：标准库 zip 名（python313.zip）与 getpath 的 landmark 都以
 # major/minor 命名。
 PYTHON_VER="${PYTHON_VER:-3.13.15}"
-PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r4}"
+PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r5}"
 # NDK sysroot 不提供 libbz2/liblzma，_bz2/_lzma 必须各自静态编译进解释器。
 BZIP2_VER="${BZIP2_VER:-1.0.8}"
 XZ_VER="${XZ_VER:-5.6.4}"
@@ -562,6 +562,14 @@ py_cv_module_grp=n/a
 py_cv_module_xxlimited=n/a
 py_cv_module_xxlimited_35=n/a
 EOF
+
+  # qbt-prefix also contains this install tree. On a PYTHON_STAGE miss the
+  # restored prefix may still hold CPython from an older recipe, so remove
+  # only prefix/python before configure/install; Qt/Boost/OpenSSL/zlib/bzip2/xz
+  # installs elsewhere in the shared prefix stay intact. This prevents removed
+  # or renamed stdlib files from lingering instead of relying on the 540-entry
+  # zip count gate to fail afterwards.
+  rm -rf "$PYTHON_HOME"
 
   local bdir="$WORK_DIR/cpython"
   rm -rf "$bdir"

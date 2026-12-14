@@ -1,5 +1,8 @@
 name: Android CI
 
+# Pure docs/ADR changes skip the expensive 3-ABI cross-compile + APK pipeline.
+# Mixed code+docs changes still run: paths-ignore only skips a run when every
+# changed path matches. Manual workflow_dispatch runs are never path-filtered.
 on:
   push:
     branches:
@@ -15,7 +18,11 @@ on:
       # APKs but publishes them as a regular (non-prerelease) release on
       # that tag instead of the rolling dev channel
       - 'v*'
+    paths-ignore:
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
   workflow_dispatch:
 
 # Rapid successive pushes cancel the obsolete in-flight run instead of
@@ -52,12 +59,15 @@ env:
   # 3.13 is mandatory: the pinned qBittorrent-Enhanced engine declares
   # PythonInfo::MINIMUM_SUPPORTED_VERSION as 3.13.0 in
   # src/base/utils/foreignapps.h, so pythonInfo() rejects a 3.12 runtime.
-  # Bump PYTHON_RUNTIME_REV whenever the CPython recipe/patches or the
-  # OpenSSL build configuration they rely on change, so the nox-output and
-  # dependency-prefix caches below miss instead of reusing a payload built by
-  # an older recipe.
+  # Bump PYTHON_RUNTIME_REV whenever the CPython recipe/patches change. It is
+  # part of the final qbt-out key and of the script's python-$PYTHON_VER-$REV
+  # stage marker, so the packaged payload and the Python install are rebuilt.
+  # The dependency-prefix key deliberately omits it (see the restore step):
+  # that prefix is keyed by dependency versions only, so a Python-only recipe
+  # change reuses Qt/Boost/OpenSSL/etc. For a shared-dependency build-parameter
+  # change, bump that dependency's version (or the genN prefix generation).
   PYTHON_VER: 3.13.15
-  PYTHON_RUNTIME_REV: r4
+  PYTHON_RUNTIME_REV: r5
   BZIP2_VER: 1.0.8
   XZ_VER: 5.6.4
   ANDROID_PLATFORM: android-24
@@ -95,9 +105,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: qbt-out
-          # qt/boost/ssl/zlib/py/bz2/xz are part of the key: the cached qbt-out
-          # now also contains libpython3.13.so and python313.zip, so a recipe
-          # or version change must invalidate it (never reuse an old payload).
+          # qt/boost/ssl/zlib/py/bz2/xz and PYTHON_RUNTIME_REV are part of the
+          # key: the cached qbt-out contains libpython3.13.so and python313.zip,
+          # so a dependency-version or Python-recipe change must invalidate it
+          # (never reuse an old payload).
           key: qbt-nox-bionic-${{ matrix.ABI }}-qbt${{ env.QBT_REF }}-lt${{ env.LT_REF }}-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ env.PYTHON_RUNTIME_REV }}-v2
 
       - name: Set up NDK r27c
@@ -131,17 +142,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Dependency prefix cache: reusable across runs (Qt/OpenSSL/zlib-ng/Boost installs)
+      # Dependency prefix cache: keyed only by the install inputs it contains
+      # (Qt/Boost/OpenSSL/zlib-ng/CPython version/bzip2/xz and the genN layout
+      # generation). PYTHON_RUNTIME_REV is intentionally NOT part of this key:
+      # a Python-only recipe change must reuse the expensive Qt/Boost/OpenSSL/
+      # zlib/bzip2/xz installs. Python itself still rebuilds because the
+      # script's stage marker is python-$PYTHON_VER-$PYTHON_RUNTIME_REV, so a
+      # restored prefix misses only that stage; build_python() then removes
+      # prefix/python and reinstalls CPython there, leaving the other trees
+      # intact. The restore key and the save key below must stay identical.
       - name: Restore dependency prefix
         if: steps.nox-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: qbt-prefix
-          # The prefix now holds the CPython install plus static bzip2/liblzma;
-          # gen2 + qt/boost/ssl/zlib/py/bz2/xz/rev forces a rebuild if any of them change.
-          key: qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ env.PYTHON_RUNTIME_REV }}-${{ github.run_id }}
+          key: qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ github.run_id }}
           restore-keys: |
-            qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ env.PYTHON_RUNTIME_REV }}-
+            qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-
 
       - name: Restore ccache
         if: steps.nox-cache.outputs.cache-hit != 'true'
@@ -177,7 +194,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: qbt-prefix
-          key: qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ env.PYTHON_RUNTIME_REV }}-${{ github.run_id }}
+          key: qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ github.run_id }}
 
       - name: Save ccache
         if: ${{ always() && steps.nox-cache.outputs.cache-hit != 'true' }}

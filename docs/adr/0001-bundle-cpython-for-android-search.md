@@ -146,8 +146,10 @@ Lua 插件引擎无关；Python 搜索插件不受该开关影响。
 - APK 体积明显增大：每个 ABI 都要携带解释器与标准库归档，发布物按 ABI
   拆分后仍比不带 Python 时大。
 - CI 复杂度上升：CPython 需交叉编译、打补丁并验证静态模块、冻结
-  `getpath` 与标准库 zip；缓存键必须包含 Python 版本、运行时 recipe 代数、
-  OpenSSL 等依赖版本，改动构建参数或补丁时需同步失效缓存，构建时间也更长。
+  `getpath` 与标准库 zip；缓存键必须包含 Python 版本与 OpenSSL 等依赖版本，
+  运行时 recipe 代数只用于失效 Python 阶段与最终产物（依赖前缀键不含它，
+  以免仅改 Python 补丁时重建 Qt/Boost/OpenSSL 等），改动构建参数或补丁时
+  需同步失效相应缓存，构建时间也更长。
 - 第三方插件能力受限：没有 `pip`/`site-packages`/`lib-dynload`，插件只能
   使用随包标准库和静态模块；依赖第三方 Python 包或系统外部程序的插件无法
   工作。
