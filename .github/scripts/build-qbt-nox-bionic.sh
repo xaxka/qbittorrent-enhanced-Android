@@ -14,7 +14,7 @@
 # （Qt 在 Android 强制 c++_shared；该 .so 随产物一并输出，由 App 经
 # LD_LIBRARY_PATH=nativeLibraryDir 提供给子进程）。
 #
-# 用法（由 .github/workflows/build.yml 调用）：
+# 用法（由 .github/workflows/android.yml 调用）：
 #   bash build-qbt-nox-bionic.sh <ABI> <OPENSSL_TARGET> <OUT_DIR> <PREFIX_DIR>
 # 例：
 #   bash build-qbt-nox-bionic.sh arm64-v8a android-arm64 \
@@ -25,6 +25,11 @@
 #   ANDROID_PLATFORM    默认 android-24（Qt 6.8 最低支持 API 24）
 #   QT_VER / OPENSSL_VER / BOOST_VER / ZLIB_NG_VER
 #   QBT_REF / LT_REF    固定 commit SHA（QBT=release-5.3.1.10；LT=v1.2.20 tag）
+#   PYTHON_VER          随包 CPython 3.12 补丁版本（Search 插件运行时）
+#   PYTHON_RUNTIME_REV  本脚本内 Python 构建/补丁 recipe 的代数；改动 recipe、
+#                       补丁或精简规则时同步 bump（workflow 缓存 key 也包含它）
+#   BZIP2_VER / XZ_VER  _bz2 / _lzma 静态依赖版本（NDK sysroot 不提供）
+#   PYTHON_FOR_BUILD    交叉编译用的宿主 Python（必须与目标同为 3.12.x）
 #   NDK_CCACHE          如 "ccache" 则启用编译缓存（NDK 工具链原生支持）
 #
 # 各阶段幂等（以安装产物为标记），配合 actions/cache 可断点续跑。
@@ -48,6 +53,16 @@ LT_REPO="${LT_REPO:-https://github.com/arvidn/libtorrent.git}"
 # 存储，页缓存映射会让常驻内存膨胀；1.2 系列经典磁盘 I/O 内存占用平
 # 稳，qB 5.2 官方支持 1.2.19+。
 LT_REF="${LT_REF:-2e537ee7afcfa92d02862d81c53db2a363bfdd1e}"
+# CPython 3.12（最新补丁版，2026-10 发布；与 OpenSSL 3.5 兼容）随 APK 发布，
+# 供 qBittorrent 搜索引擎的 nova2.py 插件使用。只锁 3.12 系列：标准库 zip
+# 名（python312.zip）与 getpath 的 landmark 都以 major/minor 命名。
+PYTHON_VER="${PYTHON_VER:-3.12.16}"
+PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r1}"
+# NDK sysroot 不提供 libbz2/liblzma，_bz2/_lzma 必须各自静态编译进解释器。
+BZIP2_VER="${BZIP2_VER:-1.0.8}"
+XZ_VER="${XZ_VER:-5.6.4}"
+# 交叉编译要求宿主解释器与目标 major.minor 一致（configure --with-build-python）。
+PYTHON_FOR_BUILD="${PYTHON_FOR_BUILD:-python3.12}"
 ANDROID_PLATFORM="${ANDROID_PLATFORM:-android-24}"
 
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -58,6 +73,29 @@ fi
 TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
 NDK_HOST_PREBUILT="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 API_LEVEL="${ANDROID_PLATFORM#android-}"
+# CPython 使用 NDK 的 target wrapper（自动带 sysroot/--target/API level）。
+# armeabi-v7a 的 clang wrapper / OpenSSL target / 宿主三元组都使用
+# armv7a-linux-androideabi（注意与 libc++ sysroot 的 arm-linux-androideabi 不同）。
+case "$ABI" in
+  arm64-v8a)   PY_TRIPLE=aarch64-linux-android ;;
+  armeabi-v7a) PY_TRIPLE=armv7a-linux-androideabi ;;
+  x86_64)      PY_TRIPLE=x86_64-linux-android ;;
+  *) echo "ERROR: unsupported ABI: $ABI" >&2; exit 1 ;;
+esac
+PY_CC="$NDK_HOST_PREBUILT/bin/${PY_TRIPLE}${API_LEVEL}-clang"
+PY_CXX="$PY_CC++"
+PY_AR="$NDK_HOST_PREBUILT/bin/llvm-ar"
+PY_RANLIB="$NDK_HOST_PREBUILT/bin/llvm-ranlib"
+PY_STRIP="$NDK_HOST_PREBUILT/bin/llvm-strip"
+PY_NM="$NDK_HOST_PREBUILT/bin/llvm-nm"
+for tool in "$PY_CC" "$PY_CXX" "$PY_AR" "$PY_RANLIB" "$PY_STRIP" "$PY_NM"; do
+  [ -x "$tool" ] || { echo "ERROR: missing NDK tool: $tool" >&2; exit 1; }
+done
+# -fPIC：静态扩展模块对象最终进入 PIE 可执行文件，Android 的 CCSHARED 为空。
+# 16 KB page size 与引擎一致，避免 Android 15+ 的兼容性问题。
+PY_CFLAGS="-O2 -fPIC -D__ANDROID_API__=$API_LEVEL -I$PREFIX_DIR/include"
+PY_CPPFLAGS="-I$PREFIX_DIR/include -D__ANDROID_API__=$API_LEVEL"
+PY_LDFLAGS="-L$PREFIX_DIR/lib -Wl,-z,max-page-size=16384"
 # qtbase 的 QtPlatformAndroid.cmake 要求 ANDROID_SDK_ROOT 作为 CMake 变量（无环境变量回退），
 # 且目录必须存在（jar 缺失仅告警）；默认取 GH runner 预装路径。
 ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
@@ -72,10 +110,23 @@ DL_DIR="$BUILD_ROOT/downloads"
 WORK_DIR="$BUILD_ROOT/work"
 HOST_QT="$PREFIX_DIR/qt-host/$QT_VER/gcc_64"   # aqt 预编译桌面版（host 工具）
 QT_PREFIX="$PREFIX_DIR/qt"         # 交叉编译安装的静态 Qt
+# CPython 安装到独立 prefix，避免与 Qt/OpenSSL 的 include/lib 布局混写；
+# 最终只把解释器与标准库 zip 复制到 OUT_DIR（jniLibs payload）。
+PYTHON_MAJOR_MINOR="${PYTHON_VER%.*}"            # 3.12
+PYTHON_TAG="${PYTHON_MAJOR_MINOR//./}"           # 312
+PYTHON_HOME="$PREFIX_DIR/python"                 # make install prefix
+PYTHON_STDLIB="$PYTHON_HOME/lib/python$PYTHON_MAJOR_MINOR"
+PYTHON_STAGE="python-$PYTHON_VER-$PYTHON_RUNTIME_REV"
+# 单 ABI 体积预算：防止 test/tkinter/lib-dynload 或调试符号误入 payload。
+PY_BIN_MIN_BYTES=$((2 * 1024 * 1024))
+PY_ZIP_MIN_BYTES=$((4 * 1024 * 1024))
+PY_BIN_MAX_BYTES=$((24 * 1024 * 1024))
+PY_ZIP_MAX_BYTES=$((24 * 1024 * 1024))
+PY_TOTAL_MAX_BYTES=$((45 * 1024 * 1024))
 
 # 阶段完成标记：仅用于「版本已由 prefix 缓存 key 锁定」的阶段（zlib-ng/OpenSSL/
-# Boost/Qt host/Qt android）。libtorrent 与 qBt 的 ref 不在 prefix 缓存 key 内，
-# 永不标记、每次重建，避免换 ref 后用到陈旧产物。
+# bzip2/xz/CPython/Boost/Qt host/Qt android）。libtorrent 与 qBt 的 ref 不在
+# prefix 缓存 key 内，永不标记、每次重建，避免换 ref 后用到陈旧产物。
 stage_done() { [ -f "$PREFIX_DIR/.stage-$1" ] && { log "$1 已完成（缓存命中），跳过"; return 0; } || return 1; }
 mark_done()  { touch "$PREFIX_DIR/.stage-$1"; }
 
@@ -84,6 +135,9 @@ mkdir -p "$OUT_DIR" "$PREFIX_DIR" "$SRC_DIR" "$DL_DIR" "$WORK_DIR"
 # 动态依赖白名单：bionic 系统库 + libc++_shared.so（Qt 在 Android 强制 c++_shared，
 # 该库随产物输出并由 App 在拉起子进程时经 LD_LIBRARY_PATH 提供）
 ALLOWED_NEEDED='^(libc\.so|libm\.so|libdl\.so|liblog\.so|libandroid\.so|libc\+\+_shared\.so)$'
+# CPython 是纯 C、静态扩展、静态 OpenSSL/zlib/bz2/lzma，因此动态依赖只允许
+# bionic 系统库；libssl/libcrypto/libz/libbz2/liblzma/libc++_shared 出现即失败。
+ALLOWED_PY_NEEDED='^(libc\.so|libm\.so|libdl\.so|liblog\.so|libandroid\.so)$'
 
 log() { printf '\n========== %s ==========\n' "$*" >&2; }
 fetch() {  # fetch <url> <dest>
@@ -156,6 +210,258 @@ build_openssl() {
     make install_sw
   )
   mark_done openssl
+}
+
+# ---------------------------------------------------------------- bzip2 / xz
+#
+# CPython 的 _bz2 / _lzma 是对外部库的薄绑定，NDK r27 的 sysroot 不含
+# libbz2/liblzma，系统里也没有可用的目标架构版本。搜索插件会碰到
+# .torrent.gz / .torrent.bz2 / .torrent.xz，因此两者都必须提供；这里静态
+# 编进解释器（不产生 lib-dynload/*.so，也不新增 APK 的 NEEDED 依赖）。
+build_bzip2() {
+  stage_done "bzip2-$BZIP2_VER" && return
+  log "构建 bzip2 $BZIP2_VER（静态 libbz2.a）"
+  local src="$SRC_DIR/bzip2-$BZIP2_VER"
+  if [ ! -d "$src" ]; then
+    local tarball="$DL_DIR/bzip2-$BZIP2_VER.tar.gz"
+    # sourceware 偶尔对 CI 出口返回 403；GitHub 的 libarchive/bzip2 镜像
+    # 有同一 tag，解包后的目录布局一致（--strip-components=1）。
+    fetch "https://sourceware.org/pub/bzip2/bzip2-$BZIP2_VER.tar.gz" "$tarball" ||
+      fetch "https://github.com/libarchive/bzip2/archive/refs/tags/bzip2-$BZIP2_VER.tar.gz" "$tarball"
+    mkdir -p "$src"
+    tar -xzf "$tarball" --strip-components=1 -C "$src"
+  fi
+  # bzip2 没有 configure；直接覆盖 Makefile 变量。BIGFILES 的
+  # -D_FILE_OFFSET_BITS=64 原本由 $(BIGFILES) 注入，覆盖 CFLAGS 时必须带上。
+  # 源码树不在缓存内，但同一次 job 内重跑仍先 clean，避免旧 .o 掩盖参数变化。
+  make -C "$src" clean >/dev/null 2>&1 || true
+  make -C "$src" -j"$JOBS" \
+    CC="$PY_CC" AR="$PY_AR" RANLIB="$PY_RANLIB" \
+    CFLAGS="-O2 -fPIC -D__ANDROID_API__=$API_LEVEL -D_FILE_OFFSET_BITS=64" \
+    libbz2.a
+  install -d "$PREFIX_DIR/include" "$PREFIX_DIR/lib"
+  install -m 644 "$src/bzlib.h" "$PREFIX_DIR/include/bzlib.h"
+  install -m 644 "$src/libbz2.a" "$PREFIX_DIR/lib/libbz2.a"
+  mark_done "bzip2-$BZIP2_VER"
+}
+
+build_xz() {
+  stage_done "xz-$XZ_VER" && return
+  log "构建 XZ Utils $XZ_VER（静态 liblzma.a）"
+  local src="$SRC_DIR/xz-$XZ_VER"
+  if [ ! -d "$src" ]; then
+    fetch "https://github.com/tukaani-project/xz/releases/download/v$XZ_VER/xz-$XZ_VER.tar.gz" \
+      "$DL_DIR/xz-$XZ_VER.tar.gz"
+    mkdir -p "$src"
+    tar -xzf "$DL_DIR/xz-$XZ_VER.tar.gz" --strip-components=1 -C "$src"
+  fi
+  local bdir="$WORK_DIR/xz"
+  rm -rf "$bdir"
+  mkdir -p "$bdir"
+  (
+    cd "$bdir"
+    # 只装 liblzma + 头文件 + liblzma.pc；命令行工具/文档与静态库无关。
+    # --disable-assembler 避开 32-bit ARM 交叉汇编的额外不确定性，压缩速度
+    # 对种子解码无关紧要。
+    CC="$PY_CC" AR="$PY_AR" RANLIB="$PY_RANLIB" \
+    NM="$PY_NM" STRIP="$PY_STRIP" \
+    CFLAGS="$PY_CFLAGS" LDFLAGS="$PY_LDFLAGS" \
+      "$src/configure" \
+        --host="$PY_TRIPLE" --build=x86_64-pc-linux-gnu \
+        --prefix="$PREFIX_DIR" \
+        --disable-shared --enable-static \
+        --disable-xz --disable-xzdec --disable-lzmadec --disable-lzmainfo \
+        --disable-scripts --disable-doc --disable-nls --disable-assembler
+    make -j"$JOBS"
+    make install
+  )
+  rm -rf "$bdir"
+  mark_done "xz-$XZ_VER"
+}
+
+# ---------------------------------------------------------------- CPython
+#
+# 为什么需要补丁：CPython 的 getpath.py 在 POSIX 上把 ZIP_LANDMARK 定义为
+#   <platlibdir>/python312.zip   （默认 lib/python312.zip）
+# 并要求它位于 prefix 下；Windows 才直接看可执行文件旁的 python312.zip。
+# Android 的 nativeLibraryDir 是扁平目录，而且安装器只从 APK 的
+# lib/<abi>/ 中抽取文件名以 lib 开头、以 .so 结尾的条目（非 debuggable
+# 包没有 gdbserver 例外），所以标准库 zip 在 APK 内必须叫
+# libpython312.zip.so 才会被解压到解释器旁边。补丁把 landmark 改成这个
+# 精确文件名：getpath 找到后把 prefix 设为 executable_dir，并把该 zip
+# 追加到 module_search_paths，因此 -I（无 PYTHONHOME/PYTHONPATH）也能
+# 导入标准库。lib/python3.12 目录不存在只会留下一个无害的 sys.path 项。
+#
+# getpath.py 由 Makefile 里的 _freeze_module 规则生成
+# Python/frozen_modules/getpath.h；删除源树/构建树里的旧 header 强制用
+# 打补丁后的脚本重新冻结，避免 tarball 内预生成 header 被误用。
+patch_cpython_android() {
+  local src="$1"
+  "$PYTHON_FOR_BUILD" - "$src" <<'PYEOF'
+import ast
+import sys
+
+root = sys.argv[1]
+path = f"{root}/Modules/getpath.py"
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+old = "    ZIP_LANDMARK = f'{platlibdir}/python{VERSION_MAJOR}{VERSION_MINOR}.zip'\n"
+new = (
+    "    # [Android bundled runtime] The interpreter is packaged as\n"
+    "    # libpython3.12.so in the app's nativeLibraryDir. Android's installer\n"
+    "    # only extracts lib*.so entries from lib/<abi>/, so the stdlib archive\n"
+    "    # is shipped as libpython312.zip.so next to the executable. Use that\n"
+    "    # exact flat name as the prefix landmark (POSIX would otherwise look\n"
+    "    # for lib/python312.zip under a prefix that does not exist here).\n"
+    "    ZIP_LANDMARK = f'libpython{VERSION_MAJOR}{VERSION_MINOR}.zip.so'\n"
+)
+
+if new in text:
+    print("cpython android getpath patch: already applied")
+elif text.count(old) == 1:
+    text = text.replace(old, new, 1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("cpython android getpath patch: Modules/getpath.py OK")
+else:
+    sys.exit(
+        "cpython android getpath patch: unexpected source layout "
+        f"(pattern count={text.count(old)})"
+    )
+
+ast.parse(text, path)
+if "ZIP_LANDMARK = f'libpython{VERSION_MAJOR}{VERSION_MINOR}.zip.so'" not in text:
+    sys.exit("cpython android getpath patch: postcondition failed")
+PYEOF
+  # Out-of-tree builds require a clean source tree (check-clean-src rejects
+  # any pre-generated frozen headers); make regenerates all of them from the
+  # patched getpath.py and pristine Lib/.
+  rm -rf "$src/Python/frozen_modules"
+}
+
+build_python() {
+  stage_done "$PYTHON_STAGE" && return
+  log "构建 CPython $PYTHON_VER（$ABI，静态扩展 + bionic PIE）"
+
+  if ! command -v "$PYTHON_FOR_BUILD" >/dev/null 2>&1; then
+    echo "ERROR: PYTHON_FOR_BUILD=$PYTHON_FOR_BUILD 不在 PATH（交叉编译需要同 minor 的宿主解释器）" >&2
+    exit 1
+  fi
+  "$PYTHON_FOR_BUILD" - "$PYTHON_MAJOR_MINOR" <<'PYEOF'
+import sys
+expected = tuple(int(part) for part in sys.argv[1].split("."))
+if sys.version_info[:2] != expected:
+    sys.exit(
+        f"PYTHON_FOR_BUILD must be CPython {sys.argv[1]}.x, "
+        f"got {sys.version.split()[0]}"
+    )
+PYEOF
+
+  local src="$SRC_DIR/cpython-$PYTHON_VER"
+  if [ ! -d "$src" ]; then
+    fetch "https://www.python.org/ftp/python/$PYTHON_VER/Python-$PYTHON_VER.tar.xz" \
+      "$DL_DIR/Python-$PYTHON_VER.tar.xz"
+    mkdir -p "$src"
+    tar -xJf "$DL_DIR/Python-$PYTHON_VER.tar.xz" --strip-components=1 -C "$src"
+  fi
+
+  patch_cpython_android "$src"
+
+  # Android/bionic 交叉编译的 configure 探测值（与 Termux 的 CPython recipe
+  # 同源）：cross compiling 时无法运行测试程序，设备文件/终端/链接/时区等
+  # 探测必须显式给出；API 24 不存在的较新 bionic 入口点要强制 no，否则
+  # 会按 NDK 声明的函数编译但在旧设备上运行失败。
+  local config_site="$BUILD_ROOT/config.site-python-$ABI"
+  cat > "$config_site" <<EOF
+ac_cv_file__dev_ptmx=yes
+ac_cv_file__dev_ptc=no
+ac_cv_buggy_getaddrinfo=no
+ac_cv_little_endian_double=yes
+ac_cv_func_wcsftime=no
+ac_cv_func_ftime=no
+ac_cv_func_faccessat=no
+ac_cv_func_link=no
+ac_cv_func_linkat=no
+ac_cv_header_sys_xattr_h=no
+# _multiprocessing must be importable because concurrent.futures imports
+# multiprocessing.context unconditionally; bionic API 24 has the POSIX
+# semaphore entry points. The runtime side is patched to a thread pool, so
+# sem_open's /dev/shm limitation is never exercised. _posixshmem/shm_open is
+# left to auto-detection (not needed and absent on some API 24 headers).
+ac_cv_posix_semaphores_enabled=yes
+ac_cv_func_sem_open=yes
+ac_cv_func_sem_timedwait=yes
+ac_cv_func_sem_getvalue=yes
+ac_cv_func_sem_unlink=yes
+# API 24: entry points introduced by later bionic releases.
+ac_cv_func_fexecve=no
+ac_cv_func_getlogin_r=no
+ac_cv_func_getloadavg=no
+ac_cv_func_sem_clockwait=no
+ac_cv_func_preadv2=no
+ac_cv_func_pwritev2=no
+ac_cv_func_close_range=no
+ac_cv_func_copy_file_range=no
+# _decimal is not needed by search plugins and its 32-bit ARM build is the
+# most fragile optional module; decimal.py falls back to pure Python.
+py_cv_module__decimal=n/a
+EOF
+
+  local bdir="$WORK_DIR/cpython"
+  rm -rf "$bdir"
+  mkdir -p "$bdir"
+  (
+    cd "$bdir"
+    # MODULE_BUILDTYPE=static 必须在 configure 时注入：Modules/Setup.stdlib
+    # 由 config.status 依据它生成 *static* 标记；只在 make 命令行覆盖不够。
+    # PY_UNSUPPORTED_OPENSSL_BUILD=static 让 configure 把 -lssl/-lcrypto 改写成
+    # -l:libssl.a/-l:libcrypto.a + --exclude-libs（CPython 官方称该组合不受支持，
+    # 但 Android 上静态 OpenSSL 是避免 APK 额外 NEEDED 的唯一可行路径）。
+    CONFIG_SITE="$config_site" \
+    MODULE_BUILDTYPE=static \
+    PY_UNSUPPORTED_OPENSSL_BUILD=static \
+    CC="$PY_CC" CXX="$PY_CXX" AR="$PY_AR" RANLIB="$PY_RANLIB" \
+    STRIP="$PY_STRIP" NM="$PY_NM" \
+    CFLAGS="$PY_CFLAGS" CPPFLAGS="$PY_CPPFLAGS" LDFLAGS="$PY_LDFLAGS" \
+    PKG_CONFIG_PATH="$PREFIX_DIR/lib/pkgconfig" \
+    PKG_CONFIG_LIBDIR="$PREFIX_DIR/lib/pkgconfig" \
+    "$src/configure" \
+      --host="$PY_TRIPLE" \
+      --build=x86_64-pc-linux-gnu \
+      --prefix="$PYTHON_HOME" \
+      --with-build-python="$(command -v "$PYTHON_FOR_BUILD")" \
+      --disable-shared \
+      --without-ensurepip \
+      --disable-test-modules \
+      --with-openssl="$PREFIX_DIR" \
+      --with-openssl-rpath=no \
+      --without-readline \
+      --with-system-libmpdec=no
+
+    # Fail before the long compile if configure did not put the required
+    # modules in the static table (e.g. missing bzlib.h/lzma.h/OpenSSL).
+    grep -q '^\*static\*' Modules/Setup.stdlib || {
+      echo "ERROR: Modules/Setup.stdlib is not *static*" >&2; exit 1;
+    }
+    for mod in _ssl _hashlib _socket select zlib _bz2 _lzma _json pyexpat _elementtree; do
+      grep -Eq "^${mod}([[:space:]]|$)" Modules/Setup.stdlib || {
+        echo "ERROR: required CPython module not enabled: $mod" >&2
+        echo "---- Modules/Setup.stdlib ----" >&2
+        cat Modules/Setup.stdlib >&2
+        exit 1
+      }
+    done
+    make -j"$JOBS" MODULE_BUILDTYPE=static
+    make install MODULE_BUILDTYPE=static
+  )
+
+  # 证明 getpath 补丁确实进入了冻结后的 header（而不是用了 tarball 旧 header）。
+  if ! grep -aq "libpython${PYTHON_TAG}.zip.so" "$bdir/Python/frozen_modules/getpath.h"; then
+    echo "ERROR: frozen getpath.h 未包含 Android zip landmark（补丁未生效）" >&2
+    exit 1
+  fi
+  mark_done "$PYTHON_STAGE"
 }
 
 # ---------------------------------------------------------------- Boost（纯头文件）
@@ -537,6 +843,83 @@ patch("src/base/bittorrent/peer_filter_session_plugin.hpp", [
 PYEOF
 }
 
+# ---------------------------------------------------------------- nova2 线程池补丁
+#
+# qBittorrent 的搜索编排（src/searchengine/nova3/nova2.py）默认用
+# multiprocessing 的 spawn + Pool。Android 普通应用进程通常没有可写的
+# /dev/shm，Pool 初始化时的 SemLock（sem_open）会以
+# "OSError: [Errno 38] Function not implemented" 失败；spawn 还要求子进程
+# 重新导入 __main__。搜索本身是网络 I/O 密集，线程池语义等价、启动更快、
+# 内存更省，也不依赖 /dev/shm。
+#
+# 补丁用精确的 old/new 串并校验每处 count=1，随后做 AST 编译与禁用串检查；
+# 不是未校验的 sed。若上游 nova2.py 改版导致模式失配，构建会立即失败，
+# 而不是悄悄产出“看起来成功”的二进制。
+patch_qbt_python_search() {
+  local src="$1"
+  "$PYTHON_FOR_BUILD" - "$src" <<'PYEOF'
+import ast
+import sys
+
+root = sys.argv[1]
+path = f"{root}/src/searchengine/nova3/nova2.py"
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+replacements = [
+    (
+        "import multiprocessing as MP\n",
+        "import os\n",
+    ),
+    (
+        "from collections.abc import Iterable\n",
+        "from collections.abc import Iterable\n"
+        "from concurrent.futures import ThreadPoolExecutor\n",
+    ),
+    (
+        "    MAX_THREADS: int = MP.cpu_count()\n",
+        "    MAX_THREADS: int = os.cpu_count() or 1\n",
+    ),
+    (
+        "            # cannot use `forkserver` as it will interfere with `helpers.enable_socks_proxy()`\n",
+        "            # Threads share the proxy setup installed by helpers.enable_socks_proxy();\n"
+        "            # a spawn Pool would need /dev/shm semaphores unavailable to Android apps.\n",
+    ),
+    (
+        "            with MP.get_context(\"spawn\").Pool(processes) as pool:\n",
+        "            with ThreadPoolExecutor(max_workers=processes) as pool:\n",
+    ),
+]
+
+if all(new in text for old, new in replacements):
+    print("qbt nova2 thread-pool patch: already applied")
+else:
+    for old, new in replacements:
+        count = text.count(old)
+        if count != 1:
+            sys.exit(
+                "qbt nova2 thread-pool patch: pattern count="
+                f"{count} for {old.splitlines()[0]!r}"
+            )
+        text = text.replace(old, new, 1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("qbt nova2 thread-pool patch: src/searchengine/nova3/nova2.py OK")
+
+# Postconditions: valid Python, no leftover multiprocessing API, thread pool in
+# the exact map site. compile() parses only; nothing is executed.
+ast.parse(text, path)
+compile(text, path, "exec")
+for forbidden in ("multiprocessing", "MP."):
+    if forbidden in text:
+        sys.exit(f"qbt nova2 thread-pool patch: leftover {forbidden!r}")
+if "ThreadPoolExecutor(max_workers=processes)" not in text:
+    sys.exit("qbt nova2 thread-pool patch: ThreadPoolExecutor call missing")
+if "os.cpu_count() or 1" not in text:
+    sys.exit("qbt nova2 thread-pool patch: os.cpu_count fallback missing")
+PYEOF
+}
+
 # ---------------------------------------------------------------- qbittorrent-nox
 build_qbittorrent() {
   log "构建 qbittorrent-enhanced-nox（$QBT_REF）"
@@ -550,6 +933,8 @@ build_qbittorrent() {
   fi
   # peer 黑白名单文件缺失噪声抑制（见 patch_qbt_android 头注释）
   patch_qbt_android "$src"
+  # 搜索插件运行时：nova2.py 的 spawn Pool -> ThreadPoolExecutor（见函数头注释）
+  patch_qbt_python_search "$src"
   rm -rf "$WORK_DIR/qbt"
   # PLUGINS=OFF：关闭上游 5.3 起默认开启的 Lua 插件引擎。插件只能从引擎数据
   # 目录的 plugins/*.lua 加载，而该目录是应用私有目录，WebUI / Web API 与 App
@@ -651,13 +1036,221 @@ install_output() {
   ls -l "$out" >&2
 }
 
+# ---------------------------------------------------------------- CPython payload
+#
+# 静态扩展开关的正确性必须在这里显式验证：_ssl/_hashlib/_socket/select/zlib/
+# _bz2/_lzma/_json/pyexpat/_elementtree 的 PyInit_* 符号应出现在未 strip 的
+# 解释器里（它们通过 PyImport_Inittab 被引用，不会被 --gc-sections 丢掉）。
+# 这也间接证明 libssl/libcrypto/libbz2/liblzma/zlib 是静态链入而非 NEEDED。
+verify_python_static_modules() {
+  local bin="$1"
+  local missing=()
+  local sym
+  for sym in \
+    PyInit__ssl PyInit__hashlib PyInit__socket PyInit_select PyInit_zlib \
+    PyInit__bz2 PyInit__lzma PyInit__json PyInit_pyexpat PyInit__elementtree
+  do
+    if ! "$PY_NM" "$bin" 2>/dev/null | grep -Eq "[TtWw] ${sym}$"; then
+      missing+=("$sym")
+    fi
+  done
+  if [ "${#missing[@]}" -ne 0 ]; then
+    echo "ERROR: CPython 静态扩展缺失符号: ${missing[*]}" >&2
+    echo "       构建没有按 MODULE_BUILDTYPE=static 完成，拒绝产出 payload。" >&2
+    exit 1
+  fi
+  echo "CPython 静态扩展符号检查通过（ssl/hashlib/socket/select/zlib/bz2/lzma/json/xml）" >&2
+}
+
+install_python_runtime() {
+  log "安装 CPython $PYTHON_VER 运行时（$ABI）"
+  local raw="$PYTHON_HOME/bin/python$PYTHON_MAJOR_MINOR"
+  local stdlib="$PYTHON_STDLIB"
+  test -x "$raw" || { echo "ERROR: missing $raw" >&2; exit 1; }
+  test -d "$stdlib" || { echo "ERROR: missing $stdlib" >&2; exit 1; }
+
+  # 静态扩展构建失败时 make install 仍可能留下 lib-dynload/*.so；这类文件
+  # 在 Android 上无法 dlopen（应用数据目录 W^X），必须让 CI 失败而不是
+  # 带着一个“部分可用”的解释器发布。
+  local dyn
+  dyn="$(find "$stdlib" -type f -name '*.so' -print -quit)"
+  if [ -n "$dyn" ]; then
+    echo "ERROR: 发现动态扩展模块（应为静态链接）: $dyn" >&2
+    exit 1
+  fi
+
+  # 精简标准库（搜索插件不需要测试、GUI、打包工具）。venv/ensurepip 依赖
+  # pip/wheel；site-packages 是空目录/污染源；config-* 是构建元数据。
+  local junk
+  for junk in test tests idlelib tkinter turtledemo ensurepip venv lib2to3 \
+              site-packages dist-packages lib-dynload; do
+    rm -rf "$stdlib/$junk"
+  done
+  rm -f "$stdlib/turtle.py"
+  rm -rf "$stdlib"/config-*
+  find "$stdlib" -type d \( -name test -o -name tests \) -prune -exec rm -rf {} +
+  find "$stdlib" -type d -name '__pycache__' -prune -exec rm -rf {} +
+  find "$stdlib" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+
+  verify_python_static_modules "$raw"
+
+  local out="$OUT_DIR/$ABI/libpython$PYTHON_MAJOR_MINOR.so"
+  mkdir -p "$OUT_DIR/$ABI"
+  install -m 755 "$raw" "$out"
+  "$PY_STRIP" "$out"
+
+  echo "---- file ($out) ----" >&2
+  file "$out" >&2 || true
+  echo "---- ELF header ----" >&2
+  "$NDK_HOST_PREBUILT/bin/llvm-readelf" -h "$out" | grep -E 'Class:|Machine:|Type:' >&2 || true
+  echo "---- NEEDED ----" >&2
+  "$NDK_HOST_PREBUILT/bin/llvm-readelf" -d "$out" | grep NEEDED >&2 || echo '(no NEEDED)' >&2
+
+  # 契约：PIE 可执行文件（与引擎相同：e_type=DYN + PT_INTERP），NEEDED 仅
+  # bionic 系统库。libssl/libcrypto/libz/libbz2/liblzma/libc++_shared 出现
+  # 即说明静态链接假设被破坏。
+  local etype
+  etype="$("$NDK_HOST_PREBUILT/bin/llvm-readelf" -h "$out" | awk '/Type:/{print $2}')"
+  if [ "$etype" != "DYN" ]; then
+    echo "ERROR: 期望 CPython e_type=DYN，实际: $etype" >&2
+    exit 1
+  fi
+  if ! "$NDK_HOST_PREBUILT/bin/llvm-readelf" -l "$out" | grep -q INTERP; then
+    echo "ERROR: CPython 无 PT_INTERP 段（不是可 exec 的 PIE）" >&2
+    exit 1
+  fi
+  local bad
+  bad="$("$NDK_HOST_PREBUILT/bin/llvm-readelf" -d "$out" \
+    | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' \
+    | grep -Ev "$ALLOWED_PY_NEEDED" || true)"
+  if [ -n "$bad" ]; then
+    echo "ERROR: CPython 存在非 bionic 系统库依赖: $bad" >&2
+    exit 1
+  fi
+
+  local bin_size
+  bin_size="$(stat -c%s "$out")"
+  if [ "$bin_size" -lt "$PY_BIN_MIN_BYTES" ] || [ "$bin_size" -gt "$PY_BIN_MAX_BYTES" ]; then
+    echo "ERROR: libpython$PYTHON_MAJOR_MINOR.so 体积 $bin_size 不在预算 [$PY_BIN_MIN_BYTES, $PY_BIN_MAX_BYTES]" >&2
+    exit 1
+  fi
+
+  # 标准库 zip：只收普通文件、固定时间戳/权限、按路径排序，得到与宿主机
+  # 文件系统顺序/时间无关的稳定归档；顶层必须是 os.py/encodings，而不能
+  # 多包一层 python3.12/。校验必需模块并拒绝 test/tkinter/.pyc。
+  local zip="$OUT_DIR/$ABI/python$PYTHON_TAG.zip"
+  "$PYTHON_FOR_BUILD" - "$stdlib" "$zip" <<'PYEOF'
+import os
+import sys
+import zipfile
+
+src, dst = sys.argv[1], sys.argv[2]
+root = os.path.abspath(src)
+entries = []
+for dirpath, dirnames, filenames in os.walk(root):
+    dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+    for name in sorted(filenames):
+        if name.endswith((".pyc", ".pyo")):
+            continue
+        full = os.path.join(dirpath, name)
+        if not os.path.isfile(full):
+            continue
+        rel = os.path.relpath(full, root).replace(os.sep, "/")
+        entries.append((rel, full))
+entries.sort()
+
+required = {
+    "os.py",
+    "encodings/__init__.py",
+    "json/__init__.py",
+    "xml/etree/__init__.py",
+    "xml/etree/ElementTree.py",
+    "concurrent/futures/__init__.py",
+    "gzip.py",
+    "bz2.py",
+    "lzma.py",
+    "ssl.py",
+    "hashlib.py",
+    "socket.py",
+    "selectors.py",
+    "urllib/request.py",
+    "http/client.py",
+    "tempfile.py",
+    "logging/__init__.py",
+}
+names = {rel for rel, _ in entries}
+missing = sorted(required - names)
+if missing:
+    sys.exit(f"python stdlib zip: missing required modules: {missing}")
+
+forbidden_prefixes = (
+    "test/", "tests/", "idlelib/", "tkinter/", "turtledemo/",
+    "ensurepip/", "venv/", "lib2to3/", "site-packages/",
+    "dist-packages/", "lib-dynload/",
+)
+for rel in names:
+    if rel.startswith("python3.") or rel.endswith((".pyc", ".pyo")):
+        sys.exit(f"python stdlib zip: unexpected entry: {rel}")
+    if rel.startswith(forbidden_prefixes):
+        sys.exit(f"python stdlib zip: forbidden entry: {rel}")
+    if any(part in ("test", "tests") for part in rel.split("/")[:-1]):
+        sys.exit(f"python stdlib zip: nested test entry: {rel}")
+
+with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for rel, full in entries:
+        info = zipfile.ZipInfo(rel, date_time=(1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.create_system = 3
+        info.external_attr = 0o100644 << 16
+        with open(full, "rb") as f:
+            zf.writestr(info, f.read())
+
+# Reopen in read mode: ZipFile.testzip() is not valid on a write-mode handle.
+with zipfile.ZipFile(dst, "r") as zf:
+    bad = zf.testzip()
+    if bad:
+        sys.exit(f"python stdlib zip: corrupt entry: {bad}")
+    written = set(zf.namelist())
+    if "os.py" not in written or "encodings/__init__.py" not in written:
+        sys.exit("python stdlib zip: archive root is not the stdlib directory")
+
+print(f"python stdlib zip: {len(entries)} entries, top-level os.py/encodings OK")
+PYEOF
+
+  local zip_size
+  zip_size="$(stat -c%s "$zip")"
+  if [ "$zip_size" -lt "$PY_ZIP_MIN_BYTES" ] || [ "$zip_size" -gt "$PY_ZIP_MAX_BYTES" ]; then
+    echo "ERROR: python$PYTHON_TAG.zip 体积 $zip_size 不在预算 [$PY_ZIP_MIN_BYTES, $PY_ZIP_MAX_BYTES]" >&2
+    exit 1
+  fi
+  if [ $((bin_size + zip_size)) -gt "$PY_TOTAL_MAX_BYTES" ]; then
+    echo "ERROR: Python payload 合计 $((bin_size + zip_size)) 超过预算 $PY_TOTAL_MAX_BYTES" >&2
+    exit 1
+  fi
+
+  # APK 内 payload 名：Android 安装器只抽取 lib*.so，故标准库归档以
+  # libpython312.zip.so 随 APK 分发；getpath 补丁正是找这个名字。
+  install -m 644 "$zip" "$OUT_DIR/$ABI/libpython$PYTHON_TAG.zip.so"
+
+  # 安装后的构建元数据不再需要（prefix 缓存瘦身）；运行时只需 bin + stdlib。
+  rm -rf "$PYTHON_HOME/share" "$PYTHON_HOME/include" "$PYTHON_HOME/lib/pkgconfig"
+  rm -f "$PYTHON_HOME/lib/libpython$PYTHON_MAJOR_MINOR.a"
+
+  sha256sum "$out" "$zip" >&2
+  ls -l "$out" "$zip" "$OUT_DIR/$ABI/libpython$PYTHON_TAG.zip.so" >&2
+}
+
 build_zlib_ng
 build_openssl
+build_bzip2
+build_xz
+build_python
 install_boost_headers
 install_qt_host
 build_qt_android
 build_libtorrent
 build_qbittorrent
 install_output
+install_python_runtime
 
-log "完成：$OUT_DIR/$ABI/libqbittorrent-nox.so"
+log "完成：$OUT_DIR/$ABI/libqbittorrent-nox.so + libpython$PYTHON_MAJOR_MINOR.so + python$PYTHON_TAG.zip"
