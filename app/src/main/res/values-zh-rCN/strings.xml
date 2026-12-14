@@ -525,6 +525,8 @@
     <string name="pref_show_search_sub">在底部导航栏显示搜索标签页</string>
     <string name="pref_dynamic_colors_unsupported">当前 Android 版本不支持（需要 12+）</string>
     <string name="pref_theme">主题</string>
+    <string name="pref_language">界面语言</string>
+    <string name="language_system">跟随系统</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
