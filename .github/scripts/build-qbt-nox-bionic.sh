@@ -564,11 +564,137 @@ EOF
     make install MODULE_BUILDTYPE=static
   )
 
-  # 证明 getpath 补丁确实进入了冻结后的 header（而不是用了 tarball 旧 header）。
-  if ! grep -aq "libpython${PYTHON_TAG}.zip.so" "$bdir/Python/frozen_modules/getpath.h"; then
-    echo "ERROR: frozen getpath.h 未包含 Android zip landmark（补丁未生效）" >&2
-    exit 1
-  fi
+  # 证明 getpath 补丁确实进入最终解释器。Python/frozen_modules/getpath.h
+  # 不是文本：Programs/_freeze_module.py 会 compile() 再 marshal.dumps()，
+  # 写成十进制字节数组 _Py_M__getpath[]（见该脚本 write_code()），所以直接
+  # grep 字符串必然失败。这里按真正的格式验证：
+  #   1. 解析 header 中的 _Py_M__getpath[]，marshal.loads 成 code object；
+  #   2. 用 configure --with-build-python 指定的同一宿主解释器，按
+  #      _freeze_module.py 完全相同的参数（mode="exec"、optimize=0、
+  #      dont_inherit=True、filename="<frozen getpath>"）重新编译当前
+  #      Modules/getpath.py，比较 code object 语义签名。这样 header 必须
+  #      就是打过补丁的源码的冻结结果，不可能是 tarball 里的旧 header；
+  #   3. 在 make install 后的解释器二进制中查找这段冻结字节。Modules/
+  #      getpath.c 直接 #include 该 header，并通过
+  #      PyMarshal_ReadObjectFromString 执行该数组，因此字节出现在二进制
+  #      里即证明补丁已链接进最终交付的 libpython3.12.so。
+  "$PYTHON_FOR_BUILD" - "$bdir/Python/frozen_modules/getpath.h" \
+      "$src/Modules/getpath.py" "$PYTHON_HOME/bin/python$PYTHON_MAJOR_MINOR" <<'PYEOF'
+import marshal
+import re
+import sys
+import types
+
+header_path, source_path, binary_path = sys.argv[1:4]
+
+with open(header_path, "r", encoding="utf-8") as f:
+    header = f.read()
+
+match = re.search(
+    r"const unsigned char _Py_M__getpath\[\]\s*=\s*\{(.*?)\}\s*;",
+    header,
+    re.S,
+)
+if match is None:
+    sys.exit(f"ERROR: {header_path}: _Py_M__getpath[] array not found")
+
+values = [int(item) for item in re.findall(r"\d+", match.group(1))]
+if not values or any(value > 255 for value in values):
+    sys.exit(f"ERROR: {header_path}: invalid _Py_M__getpath[] byte array")
+frozen = bytes(values)
+
+try:
+    frozen_code = marshal.loads(frozen)
+except Exception as exc:
+    sys.exit(f"ERROR: cannot unmarshal frozen getpath payload: {exc}")
+if not isinstance(frozen_code, types.CodeType):
+    sys.exit("ERROR: frozen getpath payload is not a code object")
+if frozen_code.co_filename != "<frozen getpath>":
+    sys.exit(f"ERROR: unexpected frozen filename: {frozen_code.co_filename!r}")
+
+
+def const_signature(value):
+    # Compare code objects semantically (bytecode/names/line tables/consts),
+    # not raw marshal bytes: marshal ref flags may legitimately differ.
+    if isinstance(value, types.CodeType):
+        return code_signature(value)
+    if isinstance(value, tuple):
+        return tuple(const_signature(item) for item in value)
+    if isinstance(value, frozenset):
+        return frozenset(const_signature(item) for item in value)
+    if isinstance(value, slice):
+        return ("slice", const_signature(value.start),
+                const_signature(value.stop), const_signature(value.step))
+    return value
+
+
+def code_signature(code):
+    return (
+        code.co_argcount,
+        code.co_posonlyargcount,
+        code.co_kwonlyargcount,
+        code.co_nlocals,
+        code.co_stacksize,
+        code.co_flags,
+        code.co_code,
+        code.co_names,
+        code.co_varnames,
+        code.co_freevars,
+        code.co_cellvars,
+        code.co_name,
+        code.co_qualname,
+        code.co_filename,
+        code.co_firstlineno,
+        code.co_linetable,
+        code.co_exceptiontable,
+        tuple(const_signature(item) for item in code.co_consts),
+    )
+
+
+# _freeze_module.py reads the source as bytes and passes them to compile().
+with open(source_path, "rb") as f:
+    source = f.read()
+expected_code = compile(
+    source, "<frozen getpath>", "exec", optimize=0, dont_inherit=True
+)
+if code_signature(frozen_code) != code_signature(expected_code):
+    sys.exit(
+        "ERROR: frozen getpath.h does not match the patched Modules/getpath.py "
+        f"(re-frozen with CPython {sys.version.split()[0]})"
+    )
+
+strings = set()
+
+
+def collect_strings(code):
+    for const in code.co_consts:
+        if isinstance(const, str):
+            strings.add(const)
+        elif isinstance(const, types.CodeType):
+            collect_strings(const)
+
+
+collect_strings(frozen_code)
+missing = [
+    fragment for fragment in ("libpython", ".zip.so") if fragment not in strings
+]
+if missing:
+    sys.exit(f"ERROR: frozen getpath constants miss Android zip landmark: {missing}")
+
+with open(binary_path, "rb") as f:
+    binary = f.read()
+if frozen not in binary:
+    sys.exit(
+        "ERROR: frozen getpath bytecode is not embedded in the installed "
+        f"interpreter {binary_path}"
+    )
+
+print(
+    f"frozen getpath verified: Android zip landmark present, {len(frozen)} "
+    f"frozen bytes embedded in {binary_path}",
+    file=sys.stderr,
+)
+PYEOF
   mark_done "$PYTHON_STAGE"
 }
 
