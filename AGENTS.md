@@ -40,6 +40,7 @@ Android 原生 qBittorrent 客户端：内置由 CI 交叉编译的 `qbittorrent
 ## 关键文档/敏感区
 
 - 动手前先读 `README.md`（功能与发布机制）与 `NOTICE.md`（AGPL-3.0 及 LibreTorrent/qBittorrent 的归属与许可义务，UI 移植部分须保留出处）
+- 架构决策记录（ADR）位于 `docs/adr/`：索引见 `docs/adr/README.md`，新记录从 `docs/adr/TEMPLATE.md` 复制并编号；影响架构、依赖、隐私/安全或长期维护成本的重大决定应新增或更新 ADR 并维护索引，日常小改动不需要 ADR
 - `app/src/main/jniLibs/`（nox 引擎 .so）为 CI 产物、不入库；本地缺失时引擎功能自动降级（isSupported 判定），不要手工放置或提交二进制
 - 设置编辑器受 CI 门禁约束：`ui/qbsettings/QBPrefSchema.kt` 必须覆盖 `config/qb_enhanced_prefs_required.txt` 的全部 236 个引擎 WebUI 键（`scripts/check_prefs_coverage.py` 校验，未覆盖即构建失败）；再生成参考清单的步骤见该脚本 docstring
 - libtorrent 锁定 1.2.20 而非 2.x 是有意为之（2.x mmap 存储在低内存设备上 RSS 膨胀），升级前必读 `android.yml` 顶部 env 注释
