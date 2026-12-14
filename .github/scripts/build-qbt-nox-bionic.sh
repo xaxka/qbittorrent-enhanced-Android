@@ -57,7 +57,7 @@ LT_REF="${LT_REF:-2e537ee7afcfa92d02862d81c53db2a363bfdd1e}"
 # 供 qBittorrent 搜索引擎的 nova2.py 插件使用。只锁 3.12 系列：标准库 zip
 # 名（python312.zip）与 getpath 的 landmark 都以 major/minor 命名。
 PYTHON_VER="${PYTHON_VER:-3.12.16}"
-PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r1}"
+PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r2}"
 # NDK sysroot 不提供 libbz2/liblzma，_bz2/_lzma 必须各自静态编译进解释器。
 BZIP2_VER="${BZIP2_VER:-1.0.8}"
 XZ_VER="${XZ_VER:-5.6.4}"
@@ -93,8 +93,11 @@ for tool in "$PY_CC" "$PY_CXX" "$PY_AR" "$PY_RANLIB" "$PY_STRIP" "$PY_NM"; do
 done
 # -fPIC：静态扩展模块对象最终进入 PIE 可执行文件，Android 的 CCSHARED 为空。
 # 16 KB page size 与引擎一致，避免 Android 15+ 的兼容性问题。
-PY_CFLAGS="-O2 -fPIC -D__ANDROID_API__=$API_LEVEL -I$PREFIX_DIR/include"
-PY_CPPFLAGS="-I$PREFIX_DIR/include -D__ANDROID_API__=$API_LEVEL"
+# 不要在 flags 里重复 -D__ANDROID_API__：NDK 的 <triple><api>-clang wrapper
+# 已由 builtin 定义 __ANDROID_API__（__ANDROID_MIN_SDK_VERSION__），重复定义
+# 只会产生 -Wmacro-redefined 噪声（CI 日志里每个 TU 一条）。
+PY_CFLAGS="-O2 -fPIC -I$PREFIX_DIR/include"
+PY_CPPFLAGS="-I$PREFIX_DIR/include"
 PY_LDFLAGS="-L$PREFIX_DIR/lib -Wl,-z,max-page-size=16384"
 # qtbase 的 QtPlatformAndroid.cmake 要求 ANDROID_SDK_ROOT 作为 CMake 变量（无环境变量回退），
 # 且目录必须存在（jar 缺失仅告警）；默认取 GH runner 预装路径。
@@ -235,9 +238,11 @@ build_bzip2() {
   # -D_FILE_OFFSET_BITS=64 原本由 $(BIGFILES) 注入，覆盖 CFLAGS 时必须带上。
   # 源码树不在缓存内，但同一次 job 内重跑仍先 clean，避免旧 .o 掩盖参数变化。
   make -C "$src" clean >/dev/null 2>&1 || true
+  # __ANDROID_API__ comes from the NDK target wrapper; only _FILE_OFFSET_BITS
+  # is ours (bzip2's BIGFILES adds it to CFLAGS in the stock Makefile).
   make -C "$src" -j"$JOBS" \
     CC="$PY_CC" AR="$PY_AR" RANLIB="$PY_RANLIB" \
-    CFLAGS="-O2 -fPIC -D__ANDROID_API__=$API_LEVEL -D_FILE_OFFSET_BITS=64" \
+    CFLAGS="-O2 -fPIC -D_FILE_OFFSET_BITS=64" \
     libbz2.a
   install -d "$PREFIX_DIR/include" "$PREFIX_DIR/lib"
   install -m 644 "$src/bzlib.h" "$PREFIX_DIR/include/bzlib.h"
@@ -384,11 +389,11 @@ ac_cv_func_faccessat=no
 ac_cv_func_link=no
 ac_cv_func_linkat=no
 ac_cv_header_sys_xattr_h=no
-# _multiprocessing must be importable because concurrent.futures imports
-# multiprocessing.context unconditionally; bionic API 24 has the POSIX
-# semaphore entry points. The runtime side is patched to a thread pool, so
-# sem_open's /dev/shm limitation is never exercised. _posixshmem/shm_open is
-# left to auto-detection (not needed and absent on some API 24 headers).
+# bionic API 24 exposes the POSIX semaphore entry points, so _multiprocessing
+# is auto-enabled. nova2.py is patched to a thread pool and never uses it, but
+# keeping the module importable avoids breaking any plugin that imports
+# multiprocessing. _posixshmem/shm_open is left to auto-detection (not needed
+# and absent from API 24 headers).
 ac_cv_posix_semaphores_enabled=yes
 ac_cv_func_sem_open=yes
 ac_cv_func_sem_timedwait=yes
@@ -406,6 +411,25 @@ ac_cv_func_copy_file_range=no
 # _decimal is not needed by search plugins and its 32-bit ARM build is the
 # most fragile optional module; decimal.py falls back to pure Python.
 py_cv_module__decimal=n/a
+# grp is auto-enabled because bionic provides getgrgid()/getgrgid_r(), but
+# grpmodule.c also compiles grp.getgrall() unconditionally calling
+# setgrent()/getgrent()/endgrent(). Those symbols are not in bionic's libc
+# (they exist only as deprecated, feature-gated declarations and are
+# meaningless on Android), so the build fails with implicit declarations
+# under -Werror=implicit-function-declaration. Search plugins never need the
+# Unix group database; disable it via the official py_cv_module_<name>
+# configure cache mechanism (same one PY_STDLIB_MOD_SET_NA uses).
+py_cv_module_grp=n/a
+# pwd auto-detection is fine: CPython guards the iterator behind
+# HAVE_GETPWENT, which configure reported as "no" on bionic, and the
+# uid/name lookups (getpwuid/getpwnam) are present. Keep pwd available.
+#
+# xxlimited/xxlimited_35 are Limited-API demo modules and the only remaining
+# non-test entries in Modules/Setup.stdlib's *shared* section. Building them
+# would install lib-dynload/*.so, which Android app data cannot dlopen and
+# which install_python_runtime() rejects; no search plugin uses them.
+py_cv_module_xxlimited=n/a
+py_cv_module_xxlimited_35=n/a
 EOF
 
   local bdir="$WORK_DIR/cpython"
@@ -452,6 +476,34 @@ EOF
         exit 1
       }
     done
+    # Fail before the long compile if the grp disable knob was not honored.
+    # bionic lacks setgrent/getgrent/endgrent, so an enabled grp module can
+    # never compile (see CONFIG_SITE comment above). MODULE_GRP_STATE is the
+    # authoritative configure result embedded in the generated Makefile.
+    grp_state="$(sed -n 's/^MODULE_GRP_STATE=//p' Makefile | head -1 | tr -d "'\"")"
+    if [ "$grp_state" != "n/a" ]; then
+      echo "ERROR: MODULE_GRP_STATE is '$grp_state' (expected n/a); py_cv_module_grp override failed" >&2
+      grep '^MODULE_GRP_STATE=' Makefile >&2 || true
+      exit 1
+    fi
+    if grep -Eq '^grp([[:space:]]|$)' Modules/Setup.stdlib; then
+      echo "ERROR: grp is still listed as a static module in Modules/Setup.stdlib" >&2
+      exit 1
+    fi
+    # No active *shared* module may remain either: those install as
+    # lib-dynload/*.so, which Android app data cannot dlopen and which
+    # install_python_runtime() rejects at the very end of the build.
+    bad_shared="$(awk '
+      /^[[:space:]]*\*shared\*[[:space:]]*$/ { shared = 1; next }
+      /^[[:space:]]*\*static\*[[:space:]]*$/ { shared = 0; next }
+      shared && $0 !~ /^[[:space:]]*(#|$)/ { print }
+    ' Modules/Setup.stdlib)"
+    if [ -n "$bad_shared" ]; then
+      echo "ERROR: Modules/Setup.stdlib still enables shared modules:" >&2
+      printf '%s\n' "$bad_shared" >&2
+      exit 1
+    fi
+    echo "grp module disabled as expected (MODULE_GRP_STATE=n/a); no shared modules" >&2
     make -j"$JOBS" MODULE_BUILDTYPE=static
     make install MODULE_BUILDTYPE=static
   )

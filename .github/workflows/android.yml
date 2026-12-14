@@ -53,7 +53,7 @@ env:
   # nox-output and dependency-prefix caches below miss instead of reusing an
   # interpreter built by an older recipe.
   PYTHON_VER: 3.12.16
-  PYTHON_RUNTIME_REV: r1
+  PYTHON_RUNTIME_REV: r2
   BZIP2_VER: 1.0.8
   XZ_VER: 5.6.4
   ANDROID_PLATFORM: android-24
