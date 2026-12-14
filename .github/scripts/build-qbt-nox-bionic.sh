@@ -27,7 +27,8 @@
 #   QBT_REF / LT_REF    固定 commit SHA（QBT=release-5.3.1.10；LT=v1.2.20 tag）
 #   PYTHON_VER          随包 CPython 3.12 补丁版本（Search 插件运行时）
 #   PYTHON_RUNTIME_REV  本脚本内 Python 构建/补丁 recipe 的代数；改动 recipe、
-#                       补丁或精简规则时同步 bump（workflow 缓存 key 也包含它）
+#                       补丁、精简规则，或 CPython 依赖的 OpenSSL 构建参数时
+#                       同步 bump（workflow 缓存 key 也包含它）
 #   BZIP2_VER / XZ_VER  _bz2 / _lzma 静态依赖版本（NDK sysroot 不提供）
 #   PYTHON_FOR_BUILD    交叉编译用的宿主 Python（必须与目标同为 3.12.x）
 #   NDK_CCACHE          如 "ccache" 则启用编译缓存（NDK 工具链原生支持）
@@ -57,7 +58,7 @@ LT_REF="${LT_REF:-2e537ee7afcfa92d02862d81c53db2a363bfdd1e}"
 # 供 qBittorrent 搜索引擎的 nova2.py 插件使用。只锁 3.12 系列：标准库 zip
 # 名（python312.zip）与 getpath 的 landmark 都以 major/minor 命名。
 PYTHON_VER="${PYTHON_VER:-3.12.16}"
-PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r2}"
+PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r3}"
 # NDK sysroot 不提供 libbz2/liblzma，_bz2/_lzma 必须各自静态编译进解释器。
 BZIP2_VER="${BZIP2_VER:-1.0.8}"
 XZ_VER="${XZ_VER:-5.6.4}"
@@ -205,14 +206,69 @@ build_openssl() {
   (
     cd "$src"
     export PATH="$NDK_HOST_PREBUILT/bin:$PATH"
+    # 不要传 OpenSSL Configure 的 -static：它表示“生成完全静态链接的可执行
+    # 文件”，会执行 disable('static', 'pic', 'threads')（见 Configure 中
+    # grep -static 分支及文档），于是即使 android target 本身是 pthreads，
+    # libssl/libcrypto 也会被配置成 no-threads，生成的头文件里没有
+    # OPENSSL_THREADS。qBittorrent/Qt 不检查该宏所以旧构建能用，但 CPython
+    # 的 _ssl.c/_hashopenssl.c 会直接 #error。静态库由 no-shared 保证即可；
+    # -fPIC 保证对象可链入 PIE 解释器；enable-threads 显式锁定线程安全。
     ./Configure "$OPENSSL_TARGET" \
-      -static -fPIC no-tests no-shared no-docs \
+      -fPIC no-tests no-shared no-docs enable-threads \
       -D__ANDROID_API__="$API_LEVEL" \
       --prefix="$PREFIX_DIR"
+    # Fail before the (long) OpenSSL compile if configure still disabled
+    # threads; this is the same header CPython's _ssl/_hashlib will include.
+    if ! grep -Eq '^#[[:space:]]*define[[:space:]]+OPENSSL_THREADS([[:space:]]|$)' \
+        include/openssl/configuration.h; then
+      echo "ERROR: OpenSSL Configure produced a no-threads build (OPENSSL_THREADS missing)" >&2
+      echo "       Check that '-static' is not passed to OpenSSL Configure (it implies no-threads)." >&2
+      exit 1
+    fi
     make -j"$JOBS" >/dev/null
     make install_sw
   )
   mark_done openssl
+}
+
+# 尽早校验 OpenSSL 的线程安全配置：既检查安装后的 configuration.h 确实
+# 定义了 OPENSSL_THREADS，也用 NDK 编译器对安装头文件做一次预处理检查。
+# 该函数在 build_openssl 的 stage 缓存命中时也会运行（build_openssl 自身
+# 会提前 return），因此旧的错误 prefix 无法静默通过。
+verify_openssl_threads() {
+  log "校验 OpenSSL $OPENSSL_VER 的 OPENSSL_THREADS 配置"
+  local header="$PREFIX_DIR/include/openssl/configuration.h"
+  test -s "$header" || { echo "ERROR: missing $header" >&2; exit 1; }
+  if ! grep -Eq '^#[[:space:]]*define[[:space:]]+OPENSSL_THREADS([[:space:]]|$)' "$header"; then
+    echo "ERROR: installed OpenSSL configuration.h does not define OPENSSL_THREADS" >&2
+    echo "       OpenSSL was configured without thread support; CPython _ssl/_hashlib require it." >&2
+    echo "---- OPENSSL_THREADS / OPENSSL_NO_* in configuration.h ----" >&2
+    grep -E 'OPENSSL_(THREADS|NO_)' "$header" >&2 || true
+    exit 1
+  fi
+  local check="$WORK_DIR/openssl-threads-check.c"
+  cat > "$check" <<'EOF'
+/* Mirror what CPython's Modules/_ssl.c and _hashopenssl.c include. */
+#include <openssl/ssl.h>
+#include <openssl/evp.h>
+#ifndef OPENSSL_THREADS
+#error "OPENSSL_THREADS missing from installed OpenSSL headers"
+#endif
+EOF
+  if ! "$PY_CC" -E -I"$PREFIX_DIR/include" "$check" >/dev/null; then
+    echo "ERROR: installed OpenSSL headers fail the OPENSSL_THREADS preprocessor check" >&2
+    exit 1
+  fi
+  # Removing Configure's -static must not drop the static archives: `no-shared`
+  # is what guarantees libssl.a/libcrypto.a for the static CPython link.
+  local lib
+  for lib in libssl.a libcrypto.a; do
+    test -s "$PREFIX_DIR/lib/$lib" || {
+      echo "ERROR: missing static OpenSSL archive $PREFIX_DIR/lib/$lib" >&2
+      exit 1
+    }
+  done
+  echo "OpenSSL OPENSSL_THREADS and static-archive checks passed" >&2
 }
 
 # ---------------------------------------------------------------- bzip2 / xz
@@ -1294,6 +1350,7 @@ PYEOF
 
 build_zlib_ng
 build_openssl
+verify_openssl_threads
 build_bzip2
 build_xz
 build_python

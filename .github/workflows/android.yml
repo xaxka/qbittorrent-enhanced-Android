@@ -49,11 +49,12 @@ env:
   # and static OpenSSL/zlib/bzip2/liblzma; the standard library ships as
   # libpython312.zip.so because Android's installer only extracts lib*.so
   # entries from lib/<abi>/ (see .github/scripts/build-qbt-nox-bionic.sh).
-  # Bump PYTHON_RUNTIME_REV whenever the CPython recipe/patches change so the
-  # nox-output and dependency-prefix caches below miss instead of reusing an
-  # interpreter built by an older recipe.
+  # Bump PYTHON_RUNTIME_REV whenever the CPython recipe/patches or the
+  # OpenSSL build configuration they rely on change, so the nox-output and
+  # dependency-prefix caches below miss instead of reusing a payload built by
+  # an older recipe.
   PYTHON_VER: 3.12.16
-  PYTHON_RUNTIME_REV: r2
+  PYTHON_RUNTIME_REV: r3
   BZIP2_VER: 1.0.8
   XZ_VER: 5.6.4
   ANDROID_PLATFORM: android-24
