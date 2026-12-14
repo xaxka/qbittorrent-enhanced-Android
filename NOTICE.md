@@ -22,18 +22,20 @@ This project is licensed under the GNU AGPL-3.0 (see `LICENSE`).
   `qbittorrent-tray-dark.svg`, GPL) converted to Android vector drawables
   with all transforms baked into the path data.
 
-* **CPython 3.12.16** (pinned) — https://www.python.org/ (PSF License Agreement,
+* **CPython 3.13.15** (pinned) — https://www.python.org/ (PSF License Agreement,
   https://docs.python.org/3/license.html):
-  a statically-extension-built, bionic-linked CPython 3.12.x CLI interpreter
+  a statically-extension-built, bionic-linked CPython 3.13.x CLI interpreter
   and its pure-Python standard library are compiled from the pinned source
   tarball during CI and bundled with each APK for the qBittorrent Search
-  engine plugins (`nova2.py`). The interpreter is packaged as
-  `libpython3.12.so`; the standard library archive is packaged as
-  `libpython312.zip.so` (a `.so` suffix is required for Android's installer to
+  engine plugins (`nova2.py`). 3.13 is required by the pinned
+  qBittorrent-Enhanced engine (`src/base/utils/foreignapps.h` sets
+  `PythonInfo::MINIMUM_SUPPORTED_VERSION` to 3.13.0). The interpreter is
+  packaged as `libpython3.13.so`; the standard library archive is packaged as
+  `libpython313.zip.so` (a `.so` suffix is required for Android's installer to
   extract it into the executable native library directory). CPython is
   Copyright © Python Software Foundation and contributors; All Rights Reserved.
   The complete upstream license and historical notices are bundled in the APK
-  at `assets/licenses/CPython-3.12.16-LICENSE.txt`.
+  at `assets/licenses/CPython-3.13.15-LICENSE.txt`.
 
 * **bzip2** — https://sourceware.org/bzip2/ (BSD-style license):
   statically linked `libbz2.a` provides CPython's `bz2` module for compressed

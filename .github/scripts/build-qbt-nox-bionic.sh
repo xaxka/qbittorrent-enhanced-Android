@@ -25,12 +25,12 @@
 #   ANDROID_PLATFORM    默认 android-24（Qt 6.8 最低支持 API 24）
 #   QT_VER / OPENSSL_VER / BOOST_VER / ZLIB_NG_VER
 #   QBT_REF / LT_REF    固定 commit SHA（QBT=release-5.3.1.10；LT=v1.2.20 tag）
-#   PYTHON_VER          随包 CPython 3.12 补丁版本（Search 插件运行时）
+#   PYTHON_VER          随包 CPython 3.13 补丁版本（Search 插件运行时）
 #   PYTHON_RUNTIME_REV  本脚本内 Python 构建/补丁 recipe 的代数；改动 recipe、
 #                       补丁、精简规则，或 CPython 依赖的 OpenSSL 构建参数时
 #                       同步 bump（workflow 缓存 key 也包含它）
 #   BZIP2_VER / XZ_VER  _bz2 / _lzma 静态依赖版本（NDK sysroot 不提供）
-#   PYTHON_FOR_BUILD    交叉编译用的宿主 Python（必须与目标同为 3.12.x）
+#   PYTHON_FOR_BUILD    交叉编译用的宿主 Python（必须与目标同为 3.13.x）
 #   NDK_CCACHE          如 "ccache" 则启用编译缓存（NDK 工具链原生支持）
 #
 # 各阶段幂等（以安装产物为标记），配合 actions/cache 可断点续跑。
@@ -54,16 +54,20 @@ LT_REPO="${LT_REPO:-https://github.com/arvidn/libtorrent.git}"
 # 存储，页缓存映射会让常驻内存膨胀；1.2 系列经典磁盘 I/O 内存占用平
 # 稳，qB 5.2 官方支持 1.2.19+。
 LT_REF="${LT_REF:-2e537ee7afcfa92d02862d81c53db2a363bfdd1e}"
-# CPython 3.12（最新补丁版，2026-10 发布；与 OpenSSL 3.5 兼容）随 APK 发布，
-# 供 qBittorrent 搜索引擎的 nova2.py 插件使用。只锁 3.12 系列：标准库 zip
-# 名（python312.zip）与 getpath 的 landmark 都以 major/minor 命名。
-PYTHON_VER="${PYTHON_VER:-3.12.16}"
-PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r3}"
+# CPython 3.13（稳定补丁版，与 OpenSSL 3.5 兼容）随 APK 发布，供 qBittorrent
+# 搜索引擎的 nova2.py 插件使用。上游 qBittorrent-Enhanced 5.3 的
+# src/base/utils/foreignapps.h 把 PythonInfo::MINIMUM_SUPPORTED_VERSION 固定
+# 为 3.13.0（foreignapps.cpp 的 pythonInfo() 会拒绝 3.12 并打印 "Python
+# failed to meet minimum version requirement"），因此运行时必须是 3.13.x。
+# 只锁 3.13 系列：标准库 zip 名（python313.zip）与 getpath 的 landmark 都以
+# major/minor 命名。
+PYTHON_VER="${PYTHON_VER:-3.13.15}"
+PYTHON_RUNTIME_REV="${PYTHON_RUNTIME_REV:-r4}"
 # NDK sysroot 不提供 libbz2/liblzma，_bz2/_lzma 必须各自静态编译进解释器。
 BZIP2_VER="${BZIP2_VER:-1.0.8}"
 XZ_VER="${XZ_VER:-5.6.4}"
 # 交叉编译要求宿主解释器与目标 major.minor 一致（configure --with-build-python）。
-PYTHON_FOR_BUILD="${PYTHON_FOR_BUILD:-python3.12}"
+PYTHON_FOR_BUILD="${PYTHON_FOR_BUILD:-python3.13}"
 ANDROID_PLATFORM="${ANDROID_PLATFORM:-android-24}"
 
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -116,13 +120,13 @@ HOST_QT="$PREFIX_DIR/qt-host/$QT_VER/gcc_64"   # aqt 预编译桌面版（host �
 QT_PREFIX="$PREFIX_DIR/qt"         # 交叉编译安装的静态 Qt
 # CPython 安装到独立 prefix，避免与 Qt/OpenSSL 的 include/lib 布局混写；
 # 最终只把解释器与标准库 zip 复制到 OUT_DIR（jniLibs payload）。
-PYTHON_MAJOR_MINOR="${PYTHON_VER%.*}"            # 3.12
-PYTHON_TAG="${PYTHON_MAJOR_MINOR//./}"           # 312
+PYTHON_MAJOR_MINOR="${PYTHON_VER%.*}"            # 3.13
+PYTHON_TAG="${PYTHON_MAJOR_MINOR//./}"           # 313
 PYTHON_HOME="$PREFIX_DIR/python"                 # make install prefix
 PYTHON_STDLIB="$PYTHON_HOME/lib/python$PYTHON_MAJOR_MINOR"
 PYTHON_STAGE="python-$PYTHON_VER-$PYTHON_RUNTIME_REV"
 # 单 ABI 体积预算：防止 test/tkinter/lib-dynload 或调试符号误入 payload。
-# 标准库 zip 的“完整性”由下面的 517 条目清单、required-module、forbidden-
+# 标准库 zip 的“完整性”由下面的 540 条目清单、required-module、forbidden-
 # prefix 和 ZipFile.testzip() 校验；压缩后大小只保留上限，避免把与压缩率
 # 相关的任意下限当成完整性判据。
 PY_BIN_MIN_BYTES=$((2 * 1024 * 1024))
@@ -344,16 +348,33 @@ build_xz() {
 
 # ---------------------------------------------------------------- CPython
 #
-# 为什么需要补丁：CPython 的 getpath.py 在 POSIX 上把 ZIP_LANDMARK 定义为
-#   <platlibdir>/python312.zip   （默认 lib/python312.zip）
-# 并要求它位于 prefix 下；Windows 才直接看可执行文件旁的 python312.zip。
-# Android 的 nativeLibraryDir 是扁平目录，而且安装器只从 APK 的
-# lib/<abi>/ 中抽取文件名以 lib 开头、以 .so 结尾的条目（非 debuggable
-# 包没有 gdbserver 例外），所以标准库 zip 在 APK 内必须叫
-# libpython312.zip.so 才会被解压到解释器旁边。补丁把 landmark 改成这个
-# 精确文件名：getpath 找到后把 prefix 设为 executable_dir，并把该 zip
-# 追加到 module_search_paths，因此 -I（无 PYTHONHOME/PYTHONPATH）也能
-# 导入标准库。lib/python3.12 目录不存在只会留下一个无害的 sys.path 项。
+# 为什么需要补丁（CPython 3.13 的 getpath.py 与 3.12 不同，不能照搬旧补丁）：
+# POSIX 上 getpath 对 prefix 和 exec_prefix 做两次独立搜索：
+#   prefix 的 landmark 是 ZIP_LANDMARK =
+#     f'{platlibdir}/python{VERSION_MAJOR}{VERSION_MINOR}{ABI_THREAD}.zip'
+#     （默认 lib/python313.zip）；
+#   exec_prefix 的 landmark 是 PLATSTDLIB_LANDMARK =
+#     f'{platlibdir}/python{VERSION_MAJOR}.{VERSION_MINOR}{ABI_THREAD}/lib-dynload'
+#     （默认 lib/python3.13/lib-dynload 目录）。
+# Android 的 nativeLibraryDir 是扁平目录，安装器只从 APK 的 lib/<abi>/ 抽取
+# 文件名以 lib 开头、以 .so 结尾的条目（非 debuggable 包没有 gdbserver
+# 例外），所以标准库 zip 在 APK 内必须叫 libpython313.zip.so 才会被解压到
+# 解释器旁边。补丁一：把 ZIP_LANDMARK 改成这个精确文件名；getpath 随后通过
+# search_up(executable_dir, ZIP_LANDMARK) 把 prefix 设为 nativeLibraryDir，
+# 并把该 zip 追加到 module_search_paths，因此 -I（无 PYTHONHOME/PYTHONPATH）
+# 也能导入标准库。
+#
+# 补丁二（3.13 新增的必要修复）：本构建是静态扩展、刻意不生成 lib-dynload，
+# 扁平目录里也不存在 lib/python3.13/lib-dynload，所以 3.13 的 exec_prefix
+# 搜索必然失败；退回到 configure 时的 EXEC_PREFIX（构建机上的安装路径）后
+# 仍不满足 isdir()，于是冻结的 getpath.py 打印
+# "Could not find platform dependent libraries <exec_prefix>"。即使导入可用，
+# --capabilities / self-test 也会把这条警告打到 stderr。补丁在 exec_prefix
+# 搜索之前加入：若 prefix 正是由旁边的 libpython313.zip.so 确定的，则令
+# exec_prefix = prefix。这样 3.13 的 `if PLATSTDLIB_LANDMARK and not
+# exec_prefix:` 分支整体跳过，prefix 与 exec_prefix 都是 nativeLibraryDir，
+# lib-dynload 警告不再出现（静态 ssl/hashlib/socket/select 等仍在 inittab
+# 中）。没有 lib-dynload 只会留下一个无害的 sys.path 项。
 #
 # getpath.py 由 Makefile 里的 _freeze_module 规则生成
 # Python/frozen_modules/getpath.h；删除源树/构建树里的旧 header 强制用
@@ -369,33 +390,84 @@ path = f"{root}/Modules/getpath.py"
 with open(path, encoding="utf-8") as f:
     text = f.read()
 
-old = "    ZIP_LANDMARK = f'{platlibdir}/python{VERSION_MAJOR}{VERSION_MINOR}.zip'\n"
-new = (
+# 3.13 adds ABI_THREAD to the POSIX zip landmark; the 3.12 pattern no longer
+# matches, so a stale patch fails loudly instead of silently doing nothing.
+old_zip = "    ZIP_LANDMARK = f'{platlibdir}/python{VERSION_MAJOR}{VERSION_MINOR}{ABI_THREAD}.zip'\n"
+new_zip = (
     "    # [Android bundled runtime] The interpreter is packaged as\n"
-    "    # libpython3.12.so in the app's nativeLibraryDir. Android's installer\n"
+    "    # libpython3.13.so in the app's nativeLibraryDir. Android's installer\n"
     "    # only extracts lib*.so entries from lib/<abi>/, so the stdlib archive\n"
-    "    # is shipped as libpython312.zip.so next to the executable. Use that\n"
+    "    # is shipped as libpython313.zip.so next to the executable. Use that\n"
     "    # exact flat name as the prefix landmark (POSIX would otherwise look\n"
-    "    # for lib/python312.zip under a prefix that does not exist here).\n"
+    "    # for lib/python313.zip under a prefix that does not exist here).\n"
     "    ZIP_LANDMARK = f'libpython{VERSION_MAJOR}{VERSION_MINOR}.zip.so'\n"
 )
 
-if new in text:
-    print("cpython android getpath patch: already applied")
-elif text.count(old) == 1:
-    text = text.replace(old, new, 1)
+# getpath.py (3.13) detects exec_prefix separately via PLATSTDLIB_LANDMARK
+# (platlibdir/pythonX.Y/lib-dynload), not from the stdlib zip landmark. In a
+# flat static Android build that directory does not exist and the compiled-in
+# EXEC_PREFIX is a build-host path, so getpath warns
+# "Could not find platform dependent libraries <exec_prefix>". Initialize
+# exec_prefix from the same adjacent zip that located prefix, before the
+# exec_prefix search (and its warning) runs.
+exec_anchor = (
+    "\n\n"
+    "    # Detect exec_prefix by searching from executable for the platstdlib_dir\n"
+)
+exec_block = (
+    "    # [Android bundled runtime] The flat stdlib zip also marks the whole\n"
+    "    # bundled tree. A static build has no lib/python3.13/lib-dynload, so\n"
+    "    # the search below can never satisfy PLATSTDLIB_LANDMARK in a flat\n"
+    "    # nativeLibraryDir and would only warn 'Could not find platform\n"
+    "    # dependent libraries <exec_prefix>' (and leave exec_prefix at the\n"
+    "    # build-time prefix). Initialize exec_prefix from the same adjacent\n"
+    "    # zip landmark that located prefix; symlinked/intermediate prefixes\n"
+    "    # are already canonicalized because prefix came from search_up().\n"
+    "    if prefix and not exec_prefix and isfile(joinpath(prefix, ZIP_LANDMARK)):\n"
+    "        exec_prefix = prefix\n"
+    "        # Build-time marker: the frozen payload verification below asserts\n"
+    "        # this name is present, proving this fix (not only the zip\n"
+    "        # landmark) is linked into the shipped interpreter. No runtime effect.\n"
+    "        android_exec_prefix_zip = True\n"
+    "\n"
+    "    # Detect exec_prefix by searching from executable for the platstdlib_dir\n"
+)
+
+changed = False
+if new_zip in text:
+    pass
+elif text.count(old_zip) == 1:
+    text = text.replace(old_zip, new_zip, 1)
+    changed = True
+else:
+    sys.exit(
+        "cpython android getpath patch: unexpected ZIP_LANDMARK layout "
+        f"(pattern count={text.count(old_zip)})"
+    )
+
+if exec_block in text:
+    pass
+elif text.count(exec_anchor) == 1:
+    text = text.replace(exec_anchor, "\n\n" + exec_block, 1)
+    changed = True
+else:
+    sys.exit(
+        "cpython android getpath patch: unexpected exec_prefix search layout "
+        f"(pattern count={text.count(exec_anchor)})"
+    )
+
+if changed:
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     print("cpython android getpath patch: Modules/getpath.py OK")
 else:
-    sys.exit(
-        "cpython android getpath patch: unexpected source layout "
-        f"(pattern count={text.count(old)})"
-    )
+    print("cpython android getpath patch: already applied")
 
 ast.parse(text, path)
 if "ZIP_LANDMARK = f'libpython{VERSION_MAJOR}{VERSION_MINOR}.zip.so'" not in text:
-    sys.exit("cpython android getpath patch: postcondition failed")
+    sys.exit("cpython android getpath patch: postcondition failed (prefix landmark)")
+if "if prefix and not exec_prefix and isfile(joinpath(prefix, ZIP_LANDMARK)):" not in text:
+    sys.exit("cpython android getpath patch: postcondition failed (exec_prefix)")
 PYEOF
   # Out-of-tree builds require a clean source tree (check-clean-src rejects
   # any pre-generated frozen headers); make regenerates all of them from the
@@ -482,10 +554,11 @@ py_cv_module_grp=n/a
 # HAVE_GETPWENT, which configure reported as "no" on bionic, and the
 # uid/name lookups (getpwuid/getpwnam) are present. Keep pwd available.
 #
-# xxlimited/xxlimited_35 are Limited-API demo modules and the only remaining
-# non-test entries in Modules/Setup.stdlib's *shared* section. Building them
-# would install lib-dynload/*.so, which Android app data cannot dlopen and
-# which install_python_runtime() rejects; no search plugin uses them.
+# xxlimited/xxlimited_35 are Limited-API demo modules. CPython 3.13 gates
+# them on TEST_MODULES (already off via --disable-test-modules), but keep the
+# explicit n/a override so no lib-dynload/*.so can appear if that gate ever
+# changes: Android app data cannot dlopen them and install_python_runtime()
+# rejects them; no search plugin uses them.
 py_cv_module_xxlimited=n/a
 py_cv_module_xxlimited_35=n/a
 EOF
@@ -579,7 +652,7 @@ EOF
   #   3. 在 make install 后的解释器二进制中查找这段冻结字节。Modules/
   #      getpath.c 直接 #include 该 header，并通过
   #      PyMarshal_ReadObjectFromString 执行该数组，因此字节出现在二进制
-  #      里即证明补丁已链接进最终交付的 libpython3.12.so。
+  #      里即证明补丁已链接进最终交付的 libpython3.13.so。
   "$PYTHON_FOR_BUILD" - "$bdir/Python/frozen_modules/getpath.h" \
       "$src/Modules/getpath.py" "$PYTHON_HOME/bin/python$PYTHON_MAJOR_MINOR" <<'PYEOF'
 import marshal
@@ -665,6 +738,16 @@ if code_signature(frozen_code) != code_signature(expected_code):
         f"(re-frozen with CPython {sys.version.split()[0]})"
     )
 
+# The semantic comparison above proves the frozen payload was built from the
+# current patched source. The marker name is added by the exec_prefix hunk, so
+# the header cannot be a 3.13 tarball header that only has the zip landmark
+# (or a partial application); it is linked into the binary below.
+if "android_exec_prefix_zip" not in frozen_code.co_names:
+    sys.exit(
+        "ERROR: frozen getpath does not contain the Android exec_prefix fix "
+        "(android_exec_prefix_zip marker missing)"
+    )
+
 strings = set()
 
 
@@ -692,8 +775,8 @@ if frozen not in binary:
     )
 
 print(
-    f"frozen getpath verified: Android zip landmark present, {len(frozen)} "
-    f"frozen bytes embedded in {binary_path}",
+    "frozen getpath verified: Android zip landmark + exec_prefix fix present, "
+    f"{len(frozen)} frozen bytes embedded in {binary_path}",
     file=sys.stderr,
 )
 PYEOF
@@ -1441,7 +1524,7 @@ install_python_runtime() {
 
   # 标准库 zip：只收普通文件、固定时间戳/权限、按路径排序，得到与宿主机
   # 文件系统顺序/时间无关的稳定归档；顶层必须是 os.py/encodings，而不能
-  # 多包一层 python3.12/。校验必需模块并拒绝 test/tkinter/.pyc。
+  # 多包一层 python3.13/。校验必需模块并拒绝 test/tkinter/.pyc。
   local zip="$OUT_DIR/$ABI/python$PYTHON_TAG.zip"
   "$PYTHON_FOR_BUILD" - "$stdlib" "$zip" <<'PYEOF'
 import os
@@ -1500,14 +1583,17 @@ for rel in names:
     if any(part in ("test", "tests") for part in rel.split("/")[:-1]):
         sys.exit(f"python stdlib zip: nested test entry: {rel}")
 
-# Pinned CPython 3.12.16 + --disable-test-modules: libinstall copies Lib/*.py
-# plus direct files from Makefile's LIBSUBDIRS (it does not recurse into
-# __phello__/ham and msilib is absent from LIBSUBDIRS), and installs
-# LICENSE.txt + one generated _sysconfigdata_*.py. After the prune list above
-# that is exactly 517 regular files (511 .py + 6 non-.py). This is the
-# tamper-evident completeness check; compressed byte size is compression-
-# dependent and is not a lower bound on content.
-expected_entries = 517
+# Pinned CPython 3.13.15 + --disable-test-modules: libinstall copies Lib/*.py
+# plus the direct files of every Makefile LIBSUBDIRS entry (it does not recurse
+# into __phello__/ham, idlelib/Icons, ensurepip/_bundled or venv/scripts), and
+# installs LICENSE.txt + one generated _sysconfigdata_*.py. After the prune
+# list above that is exactly 540 regular files (532 .py + 8 non-.py). The 3.13
+# LIBSUBDIRS adds pathlib/sysconfig/_pyrepl/__phello__, and the non-.py set is
+# LICENSE.txt, _pyrepl/mypy.ini, tomllib/mypy.ini, three ctypes/macholib files,
+# email/architecture.rst and pydoc_data/_pydoc.css. This is the tamper-evident
+# completeness check; compressed byte size is compression-dependent and is not
+# a lower bound on content.
+expected_entries = 540
 if len(entries) != expected_entries:
     sys.exit(
         "python stdlib zip: unexpected file count after install/prune: "
@@ -1547,7 +1633,7 @@ PYEOF
   fi
 
   # APK 内 payload 名：Android 安装器只抽取 lib*.so，故标准库归档以
-  # libpython312.zip.so 随 APK 分发；getpath 补丁正是找这个名字。
+  # libpython313.zip.so 随 APK 分发；getpath 补丁正是找这个名字。
   install -m 644 "$zip" "$OUT_DIR/$ABI/libpython$PYTHON_TAG.zip.so"
 
   # 安装后的构建元数据不再需要（prefix 缓存瘦身）；运行时只需 bin + stdlib。

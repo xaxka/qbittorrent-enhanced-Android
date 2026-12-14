@@ -13,10 +13,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Diagnostic state of the CPython runtime bundled for qBittorrent's search
- * engine. The interpreter (`libpython3.12.so`) and the device-side standard
- * library archive (`libpython312.zip.so`, packaged by CI from its canonical
- * `python312.zip`) ship in jniLibs; this object never tries to install or
+ * engine. The interpreter (`libpython3.13.so`) and the device-side standard
+ * library archive (`libpython313.zip.so`, packaged by CI from its canonical
+ * `python313.zip`) ship in jniLibs; this object never tries to install or
  * repair them, it only reports what is on disk and runs a bounded self-test.
+ *
+ * qBittorrent requires Python >= 3.13, and CPython must be able to resolve its
+ * own prefix (`exec_prefix`). The self-test therefore fails on a too-old
+ * interpreter and on the "Could not find platform dependent libraries"
+ * getpath warning even when the import probe itself exits 0 — a runtime that
+ * only looks healthy must never be reported as [Status.AVAILABLE].
  *
  * The self-test runs at most once per app process. It is deliberately
  * independent from the torrent engine: a failure is logged and surfaced in
@@ -31,7 +37,10 @@ object PythonRuntime {
         /** A self-test is currently running. */
         TESTING,
 
-        /** Interpreter, stdlib and the module imports all worked. */
+        /**
+         * Interpreter is Python >= 3.13 with a resolved prefix, and the
+         * stdlib plus all module imports worked.
+         */
         AVAILABLE,
 
         /** The interpreter exists, but the self-test failed or timed out. */
@@ -63,6 +72,26 @@ object PythonRuntime {
             "print('$SELF_TEST_MARKER', sys.version.split()[0])"
 
     private val VERSION_REGEX = Regex("$SELF_TEST_MARKER\\s+(\\S+)")
+
+    /**
+     * qBittorrent's search engine requires Python >= 3.13. An interpreter
+     * that imports every probe module but reports an older version is not
+     * usable, so the self-test fails instead of publishing AVAILABLE.
+     */
+    private const val MIN_PYTHON_MAJOR = 3
+    private const val MIN_PYTHON_MINOR = 13
+
+    /**
+     * getpath.py emits this when it cannot resolve the interpreter's prefix.
+     * The process still exits 0 and frozen-stdlib imports may succeed, but
+     * `sys.exec_prefix`/extension lookup is wrong, which breaks the search
+     * engine's plugins. Output containing either marker must fail the
+     * self-test.
+     */
+    private val BROKEN_PREFIX_MARKERS = listOf(
+        "Could not find platform dependent libraries",
+        "<exec_prefix>",
+    )
 
     /** Upper bound for captured stdout/stderr. */
     private const val OUTPUT_LIMIT = 4 * 1024
@@ -205,11 +234,24 @@ object PythonRuntime {
         val text = synchronized(output) { output.toString().take(OUTPUT_LIMIT) }.trim()
         val exitCode = if (exited) runCatching { process.exitValue() }.getOrDefault(-1) else -1
         val marker = text.contains(SELF_TEST_MARKER)
-        val passed = !timedOut && exitCode == 0 && marker
         val version = VERSION_REGEX.find(text)?.groupValues?.getOrNull(1)
+        val versionSupported = isVersionAtLeast(version, MIN_PYTHON_MAJOR, MIN_PYTHON_MINOR)
+        val brokenPrefix = BROKEN_PREFIX_MARKERS.any { text.contains(it) }
+        // An exit code of 0 plus the marker only proves that the imports were
+        // resolvable. qBittorrent needs >= 3.13, and a broken exec_prefix means
+        // extension/stdlib lookups are wrong even though frozen imports pass.
+        val passed = !timedOut && exitCode == 0 && marker && versionSupported && !brokenPrefix
         val detail = buildString {
             if (timedOut) append("timed out after ${TIMEOUT_MS / 1000}s")
             else append("exit code $exitCode")
+            if (!timedOut && !marker) append("; success marker missing")
+            if (version == null) {
+                append("; version not reported")
+            } else if (!versionSupported) {
+                append("; Python ").append(version)
+                append(" < required ").append(MIN_PYTHON_MAJOR).append('.').append(MIN_PYTHON_MINOR)
+            }
+            if (brokenPrefix) append("; interpreter could not locate its prefix (exec_prefix)")
             if (text.isNotEmpty()) append(": ").append(text)
         }.take(OUTPUT_LIMIT)
         return TestResult(
@@ -218,6 +260,27 @@ object PythonRuntime {
             version = version,
             output = detail,
         )
+    }
+
+    /**
+     * Parses the `major.minor[.patch]` string printed by the self-test and
+     * compares it with the given major/minor requirement. A
+     * missing/unparsable version never counts as supported: the self-test
+     * proves the requirement, not just that some interpreter answered.
+     */
+    private fun isVersionAtLeast(
+        version: String?,
+        major: Int,
+        minor: Int,
+    ): Boolean {
+        if (version == null) return false
+        val parts = version.split('.')
+        val actualMajor = parts.getOrNull(0)?.toIntOrNull() ?: return false
+        val actualMinor = parts.getOrNull(1)
+            ?.takeWhile { it.isDigit() }
+            ?.toIntOrNull()
+            ?: return false
+        return actualMajor > major || (actualMajor == major && actualMinor >= minor)
     }
 
     /** Reads a process stream up to a bound, then drains it without storing. */

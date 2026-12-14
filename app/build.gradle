@@ -94,13 +94,13 @@ android {
         jniLibs {
             useLegacyPackaging = true
             // The bundled CPython standard library travels as
-            // libpython312.zip.so: Android's package installer only extracts
+            // libpython313.zip.so: Android's package installer only extracts
             // lib*.so entries from lib/<abi>/ into nativeLibraryDir (flat,
             // executable, read-only — the only W^X-safe location), and the
             // CPython getpath patch looks for exactly this adjacent name.
             // It is a ZIP, not an ELF, so keep AGP's native strip task away
             // from it; otherwise the strip step would reject/corrupt it.
-            keepDebugSymbols += ['**/libpython312.zip.so']
+            keepDebugSymbols += ['**/libpython313.zip.so']
         }
     }
 

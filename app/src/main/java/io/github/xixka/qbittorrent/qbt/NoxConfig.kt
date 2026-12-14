@@ -26,21 +26,23 @@ object NoxConfig {
     const val BINARY_LIB_NAME = "libqbittorrent-nox.so"
 
     /**
-     * Name of the bundled CPython interpreter. The CI builds CPython as a PIE
-     * executable and installs it into jniLibs under this `lib*.so` name so the
-     * package installer extracts it into the executable nativeLibraryDir.
+     * Name of the bundled CPython interpreter. The CI builds CPython 3.13 as
+     * a PIE executable and installs it into jniLibs under this `lib*.so` name
+     * so the package installer extracts it into the executable
+     * nativeLibraryDir. Its major version must match the stdlib archive
+     * below: qBittorrent's search engine requires Python >= 3.13.
      */
-    const val PYTHON_INTERPRETER_LIB_NAME = "libpython3.12.so"
+    const val PYTHON_INTERPRETER_LIB_NAME = "libpython3.13.so"
 
     /**
      * Device-side name of the pure-Python standard library shipped next to
      * the interpreter. Android only extracts `lib*.so` entries from the
      * APK's `lib/<abi>/` directory for non-debuggable apps, so CI packages
-     * the canonical `python312.zip` build artifact as
-     * `libpython312.zip.so`; CPython's getpath is patched to that exact
-     * prefix landmark. The CI-out `python312.zip` is not present on device.
+     * the canonical `python313.zip` build artifact as
+     * `libpython313.zip.so`; CPython's getpath is patched to that exact
+     * prefix landmark. The CI-out `python313.zip` is not present on device.
      */
-    const val PYTHON_STDLIB_ZIP_NAME = "libpython312.zip.so"
+    const val PYTHON_STDLIB_ZIP_NAME = "libpython313.zip.so"
 
     /** Username of the local engine WebUI (the qBittorrent default). */
     const val WEBUI_USERNAME = "admin"
@@ -82,7 +84,7 @@ object NoxConfig {
 
     /**
      * Candidate device-side standard-library archive
-     * (`libpython312.zip.so`), whether or not it exists.
+     * (`libpython313.zip.so`), whether or not it exists.
      */
     fun pythonStdlibZipFile(context: android.content.Context): File? =
         nativeLibraryDir(context)?.let { File(it, PYTHON_STDLIB_ZIP_NAME) }
@@ -104,8 +106,11 @@ object NoxConfig {
     /**
      * Private app state recording the LAST interpreter path value this class
      * itself wrote into qBittorrent.conf. Only that exact value may be
-     * migrated when Android remounts the APK under a new nativeLibraryDir.
-     * Every other non-empty value is a user choice and is preserved.
+     * migrated: when Android remounts the APK under a new nativeLibraryDir,
+     * and also on the CPython runtime upgrade (the 3.12 build recorded its
+     * `.../libpython3.12.so` path here, which the 3.13 build replaces with
+     * `.../libpython3.13.so`). Every other non-empty value is a user choice
+     * and is preserved.
      *
      * This lives in a dedicated preferences file: it contains a filesystem
      * path only, never credentials or other engine state.
@@ -394,8 +399,9 @@ object NoxConfig {
      * @param pythonPath absolute path of the bundled interpreter in this
      *   install, or null when the APK did not ship one.
      * @param lastSeededPath the exact value this class wrote on a previous
-     *   run (from [lastSeededPythonPath]); only that value is migrated when
-     *   the native-library directory changes.
+     *   run (from [lastSeededPythonPath]); only that value is migrated, both
+     *   when the native-library directory changes and when a new APK ships a
+     *   different runtime (3.12 -> 3.13).
      * @return the interpreter path this call seeded, or null when the config
      *   kept its existing (user) value or no runtime was available.
      */
@@ -465,7 +471,12 @@ object NoxConfig {
             //    path when this APK ships one;
             //  * exactly the value this app seeded last time -> app-managed,
             //    so migrate it when Android remounted the APK under a new
-            //    nativeLibraryDir;
+            //    nativeLibraryDir or when a new APK ships a different runtime
+            //    (the 3.12 -> 3.13 upgrade: last_seeded_python_path still
+            //    holds the old libpython3.12.so path). If this APK ships no
+            //    runtime at all, that recorded path now points at a file the
+            //    package does not contain, so the line is blanked back to
+            //    auto-detect instead of keeping a dead 3.12 default;
             //  * every other non-empty value -> a user choice, never touched.
             if (line.startsWith("$KEY_PYTHON_PATH=")) {
                 pythonPathSeen = true
@@ -473,14 +484,17 @@ object NoxConfig {
                     .trim()
                     .removeSurrounding("\"")
                 when {
-                    currentValue.isBlank() && pythonPath != null && pythonValue != null -> {
+                    currentValue.isBlank() && pythonValue != null -> {
                         result = "$KEY_PYTHON_PATH=$pythonValue"
                         seededPythonPath = pythonPath
                     }
-                    currentValue == lastSeededPath && pythonPath != null &&
-                        pythonValue != null && currentValue != pythonPath -> {
-                        result = "$KEY_PYTHON_PATH=$pythonValue"
-                        seededPythonPath = pythonPath
+                    lastSeededPath != null && currentValue == lastSeededPath -> {
+                        if (pythonValue != null && currentValue != pythonPath) {
+                            result = "$KEY_PYTHON_PATH=$pythonValue"
+                            seededPythonPath = pythonPath
+                        } else if (pythonValue == null) {
+                            result = "$KEY_PYTHON_PATH="
+                        }
                     }
                 }
             }
