@@ -122,8 +122,10 @@ PYTHON_HOME="$PREFIX_DIR/python"                 # make install prefix
 PYTHON_STDLIB="$PYTHON_HOME/lib/python$PYTHON_MAJOR_MINOR"
 PYTHON_STAGE="python-$PYTHON_VER-$PYTHON_RUNTIME_REV"
 # 单 ABI 体积预算：防止 test/tkinter/lib-dynload 或调试符号误入 payload。
+# 标准库 zip 的“完整性”由下面的 517 条目清单、required-module、forbidden-
+# prefix 和 ZipFile.testzip() 校验；压缩后大小只保留上限，避免把与压缩率
+# 相关的任意下限当成完整性判据。
 PY_BIN_MIN_BYTES=$((2 * 1024 * 1024))
-PY_ZIP_MIN_BYTES=$((4 * 1024 * 1024))
 PY_BIN_MAX_BYTES=$((24 * 1024 * 1024))
 PY_ZIP_MAX_BYTES=$((24 * 1024 * 1024))
 PY_TOTAL_MAX_BYTES=$((45 * 1024 * 1024))
@@ -1498,6 +1500,20 @@ for rel in names:
     if any(part in ("test", "tests") for part in rel.split("/")[:-1]):
         sys.exit(f"python stdlib zip: nested test entry: {rel}")
 
+# Pinned CPython 3.12.16 + --disable-test-modules: libinstall copies Lib/*.py
+# plus direct files from Makefile's LIBSUBDIRS (it does not recurse into
+# __phello__/ham and msilib is absent from LIBSUBDIRS), and installs
+# LICENSE.txt + one generated _sysconfigdata_*.py. After the prune list above
+# that is exactly 517 regular files (511 .py + 6 non-.py). This is the
+# tamper-evident completeness check; compressed byte size is compression-
+# dependent and is not a lower bound on content.
+expected_entries = 517
+if len(entries) != expected_entries:
+    sys.exit(
+        "python stdlib zip: unexpected file count after install/prune: "
+        f"{len(entries)} (expected {expected_entries})"
+    )
+
 with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
     for rel, full in entries:
         info = zipfile.ZipInfo(rel, date_time=(1980, 1, 1, 0, 0, 0))
@@ -1521,8 +1537,8 @@ PYEOF
 
   local zip_size
   zip_size="$(stat -c%s "$zip")"
-  if [ "$zip_size" -lt "$PY_ZIP_MIN_BYTES" ] || [ "$zip_size" -gt "$PY_ZIP_MAX_BYTES" ]; then
-    echo "ERROR: python$PYTHON_TAG.zip 体积 $zip_size 不在预算 [$PY_ZIP_MIN_BYTES, $PY_ZIP_MAX_BYTES]" >&2
+  if [ "$zip_size" -gt "$PY_ZIP_MAX_BYTES" ]; then
+    echo "ERROR: python$PYTHON_TAG.zip 体积 $zip_size 超过上限 $PY_ZIP_MAX_BYTES" >&2
     exit 1
   fi
   if [ $((bin_size + zip_size)) -gt "$PY_TOTAL_MAX_BYTES" ]; then
