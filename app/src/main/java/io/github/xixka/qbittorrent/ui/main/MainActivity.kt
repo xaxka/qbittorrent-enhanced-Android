@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var adapter: TorrentListAdapter
     private lateinit var searchAdapter: TorrentListAdapter
+    private var activeSelectionAdapter: TorrentListAdapter? = null
 
     private var engineFailurePrompted = false
 
@@ -139,7 +140,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             },
-            onLongClick = { onSelectionChanged() },
+            onLongClick = { onSelectionChanged(adapter) },
         )
         binding.homeContent.torrentList.layoutManager = LinearLayoutManager(this)
         binding.homeContent.torrentList.adapter = adapter
@@ -168,7 +169,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             },
-            onLongClick = {},
+            onLongClick = { onSelectionChanged(searchAdapter) },
         )
         binding.homeContent.searchTorrentList.layoutManager = LinearLayoutManager(this)
         binding.homeContent.searchTorrentList.adapter = searchAdapter
@@ -211,8 +212,10 @@ class MainActivity : AppCompatActivity() {
         binding.homeContent.addTorrentFab.setOnClickListener { showFabMenu(it) }
 
         binding.homeContent.contextualAppBar.setNavigationOnClickListener {
-            adapter.clearSelection()
-            onSelectionChanged()
+            activeSelectionAdapter?.let {
+                it.clearSelection()
+                onSelectionChanged(it)
+            }
         }
         binding.homeContent.contextualAppBar.setOnMenuItemClickListener { onContextualMenuItem(it.itemId) }
 
@@ -771,7 +774,8 @@ class MainActivity : AppCompatActivity() {
     // ---------------- contextual action mode ----------------
 
     private fun onContextualMenuItem(itemId: Int): Boolean {
-        val hashes = adapter.selectedHashes()
+        val selectionAdapter = activeSelectionAdapter ?: return true
+        val hashes = selectionAdapter.selectedHashes()
         if (hashes.isEmpty()) return true
         val repo = ServiceLocator.repository(this)
         when (itemId) {
@@ -779,7 +783,7 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch { runCatching { repo.pause(hashes) }; viewModel.refresh() }
             R.id.resume_torrent_menu ->
                 lifecycleScope.launch { runCatching { repo.resume(hashes) }; viewModel.refresh() }
-            R.id.delete_torrent_menu -> confirmDelete(hashes)
+            R.id.delete_torrent_menu -> confirmDelete(hashes, selectionAdapter)
             R.id.set_category_torrent_menu -> showSetCategoryDialog(hashes)
             R.id.set_tags_torrent_menu -> showSetTagsDialog(hashes)
             R.id.force_recheck_torrent_menu ->
@@ -796,12 +800,12 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch { runCatching { repo.bottomPriority(hashes) }; viewModel.refresh() }
             R.id.set_location_torrent_menu -> showSetLocationDialog(hashes)
             R.id.select_all_torrent_menu -> {
-                adapter.selectAll(viewModel.state.value.torrents)
-                onSelectionChanged()
+                selectionAdapter.selectAll(selectionAdapter.currentList)
+                onSelectionChanged(selectionAdapter)
             }
             R.id.select_inverse_torrent_menu -> {
-                adapter.invertSelection(viewModel.state.value.torrents)
-                onSelectionChanged()
+                selectionAdapter.invertSelection(selectionAdapter.currentList)
+                onSelectionChanged(selectionAdapter)
             }
             else -> return false
         }
@@ -838,8 +842,13 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun onSelectionChanged() {
-        val count = adapter.selectedCount()
+    private fun onSelectionChanged(selectionAdapter: TorrentListAdapter) {
+        activeSelectionAdapter?.takeIf { it !== selectionAdapter }?.clearSelection()
+        activeSelectionAdapter = selectionAdapter.takeIf { it.selectedCount() > 0 }
+        val count = activeSelectionAdapter?.selectedCount() ?: 0
+        if (count > 0 && selectionAdapter === searchAdapter) {
+            binding.homeContent.contextualAppBarContainer.bringToFront()
+        }
         binding.homeContent.contextualAppBarContainer.visibility =
             if (count > 0) View.VISIBLE else View.GONE
         binding.homeContent.appBarLayout.visibility =
@@ -1630,7 +1639,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- delete ----------------
 
-    private fun confirmDelete(hashes: List<String>) {
+    private fun confirmDelete(hashes: List<String>, selectionAdapter: TorrentListAdapter) {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_delete_torrent, null)
         val deleteFiles = view.findViewById<MaterialCheckBox>(R.id.delete_with_downloaded_files)
         MaterialAlertDialogBuilder(this)
@@ -1641,8 +1650,8 @@ class MainActivity : AppCompatActivity() {
                     runCatching {
                         ServiceLocator.repository(this@MainActivity).delete(hashes, deleteFiles.isChecked)
                     }
-                    adapter.clearSelection()
-                    onSelectionChanged()
+                    selectionAdapter.clearSelection()
+                    onSelectionChanged(selectionAdapter)
                     viewModel.refresh()
                 }
             }

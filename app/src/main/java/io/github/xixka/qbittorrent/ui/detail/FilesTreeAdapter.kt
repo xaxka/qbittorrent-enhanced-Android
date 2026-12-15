@@ -49,6 +49,7 @@ class FilesTreeAdapter(
             // the indeterminate state. Tapping sends NORMAL for checked and
             // DO_NOT_DOWNLOAD (0) for unchecked — for folders the engine
             // applies the priority to every descendant file.
+            binding.fileCheck.contentDescription = node.name
             binding.fileCheck.setOnCheckedChangeListener(null)
             binding.fileCheck.checkedState = when (node.priority) {
                 null -> MaterialCheckBox.STATE_INDETERMINATE
@@ -62,12 +63,14 @@ class FilesTreeAdapter(
                 onPriorityToggle(node, target)
             }
 
-            // folder-depth indentation (qBC: (level - 1) * 12dp)
+            // folder-depth indentation (qBC: (level - 1) * 12dp), capped
+            // so deep paths retain enough width for file details
             val density = context.resources.displayMetrics.density
+            val indentDp = ((node.level - 1).coerceAtLeast(0) * 12).coerceAtMost(72)
             (binding.fileCard.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
                 MarginLayoutParamsCompat.setMarginStart(
                     lp,
-                    ((node.level - 1).coerceAtLeast(0) * 12 * density).toInt(),
+                    (indentDp * density).toInt(),
                 )
                 binding.fileCard.layoutParams = lp
             }

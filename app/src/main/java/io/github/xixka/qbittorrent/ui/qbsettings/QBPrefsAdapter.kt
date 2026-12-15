@@ -119,9 +119,13 @@ class QBPrefsAdapter(
         }
 
         private fun applyInputType(field: PrefField) {
+            val allowsNegative = field.min?.let { it < 0L } == true ||
+                (field.def as? Number)?.toDouble()?.let { it < 0.0 } == true
+            val signedFlag = if (allowsNegative) InputType.TYPE_NUMBER_FLAG_SIGNED else 0
             input.inputType = when (field.kind) {
-                PrefKind.INT, PrefKind.LONG -> InputType.TYPE_CLASS_NUMBER
-                PrefKind.FLOAT -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                PrefKind.INT, PrefKind.LONG -> InputType.TYPE_CLASS_NUMBER or signedFlag
+                PrefKind.FLOAT ->
+                    InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or signedFlag
                 PrefKind.PASSWORD -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             }

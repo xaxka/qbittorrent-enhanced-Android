@@ -2,7 +2,11 @@ package io.github.xixka.qbittorrent.ui.main
 
 import android.text.format.DateUtils
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -68,6 +72,21 @@ class TorrentListAdapter(
     inner class ViewHolder(private val binding: ItemTorrentListBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
+        init {
+            ViewCompat.setAccessibilityDelegate(
+                binding.pauseButton,
+                object : AccessibilityDelegateCompat() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: AccessibilityNodeInfoCompat,
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.isCheckable = false
+                    }
+                },
+            )
+        }
+
         fun bind(t: TorrentInfo) {
             binding.name.text = t.name
             // Same state-color mapping as the detail overview bar
@@ -106,6 +125,9 @@ class TorrentListAdapter(
             // so the button always believed the torrent was running: tapping
             // it on a paused torrent re-sent pause and it could never resume.
             (binding.pauseButton as MaterialButton).isChecked = !t.isPaused
+            binding.pauseButton.contentDescription = binding.root.context.getString(
+                if (t.isPaused) R.string.resume_torrent else R.string.pause_torrent,
+            )
             binding.pauseButton.setOnClickListener {
                 onTogglePause(t, t.isPaused)
             }
