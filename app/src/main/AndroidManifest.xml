@@ -95,6 +95,19 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Per-app locale storage below Android 13: AppCompatDelegate
+             persists the language chosen in the app's settings (without
+             this entry it would only live for the current process). The
+             service itself never runs; it only carries the meta-data. -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
+
         <service
             android:name=".qbt.LocalEngineService"
             android:exported="false"

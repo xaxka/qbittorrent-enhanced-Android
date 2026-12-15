@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.xixka.qbittorrent.data.ServiceLocator
 import io.github.xixka.qbittorrent.qbt.LocalEngineManager
 import io.github.xixka.qbittorrent.qbt.LocalEngineService
+import io.github.xixka.qbittorrent.util.LocaleUtils
 import io.github.xixka.qbittorrent.util.ThemeUtils
 
 class QBApp : Application() {
@@ -12,6 +13,11 @@ class QBApp : Application() {
         val prefs = ServiceLocator.prefs(this)
         // Day/night mode from the appearance settings (default: follow system).
         ThemeUtils.applyThemeMode(prefs.themeMode)
+        // Interface language from the appearance settings — applied before any
+        // activity exists so nothing is inflated in the wrong locale. An empty
+        // preference means "follow the system", which is already the default
+        // and must not override a choice made in the Android 13+ system picker.
+        if (prefs.appLanguage != LocaleUtils.TAG_SYSTEM) LocaleUtils.apply(prefs.appLanguage)
 
         // Cold-start fast path: kick off the bundled
         // engine BEFORE any activity inflates its layout, so process spawn

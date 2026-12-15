@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Environment
 import io.github.xixka.qbittorrent.api.QBApiClient
 import io.github.xixka.qbittorrent.qbt.NoxConfig
+import io.github.xixka.qbittorrent.util.LocaleUtils
 import io.github.xixka.qbittorrent.util.ThemeUtils
 import java.io.File
 
@@ -110,6 +111,16 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString(KEY_THEME_MODE, value).apply()
 
     /**
+     * Interface language of the app (BCP 47 tag), or [LocaleUtils.TAG_SYSTEM]
+     * to follow the system language. Applied at startup and whenever the
+     * appearance setting changes; it is the same locale list the Android 13+
+     * system per-app language picker writes, so the two never diverge.
+     */
+    var appLanguage: String
+        get() = sp.getString(KEY_APP_LANGUAGE, LocaleUtils.TAG_SYSTEM) ?: LocaleUtils.TAG_SYSTEM
+        set(value) = sp.edit().putString(KEY_APP_LANGUAGE, value).apply()
+
+    /**
      * Endpoint of the bundled engine's WebUI API. Derived on every call, so
      * the client follows engine port/credential changes automatically.
      */
@@ -167,6 +178,7 @@ class Prefs(context: Context) {
         const val KEY_SHOW_RSS = "show_rss"
         const val KEY_SHOW_SEARCH = "show_search"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_APP_LANGUAGE = "app_language"
 
         /** Keys the removed remote-server feature used to store. */
         private val REMOVED_REMOTE_SERVER_KEYS = listOf(

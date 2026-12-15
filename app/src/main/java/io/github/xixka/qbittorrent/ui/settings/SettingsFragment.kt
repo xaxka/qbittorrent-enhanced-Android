@@ -26,6 +26,7 @@ import io.github.xixka.qbittorrent.databinding.FragmentSettingsListBinding
 import io.github.xixka.qbittorrent.ui.main.MainActivity
 import io.github.xixka.qbittorrent.ui.qbsettings.QBSettingsFragment
 import io.github.xixka.qbittorrent.ui.log.LogFragment
+import io.github.xixka.qbittorrent.util.LocaleUtils
 import io.github.xixka.qbittorrent.util.ThemeUtils
 import io.github.xixka.qbittorrent.util.UpdateChecker
 import io.github.xixka.qbittorrent.util.UpdateInstaller
@@ -124,6 +125,15 @@ class SettingsFragment : Fragment() {
             title = getString(R.string.pref_theme),
             summary = themeLabel(prefs.themeMode),
         )
+        // Interface language: the live AppCompat locale list (not the stored
+        // preference) so a change made in the Android 13+ system per-app
+        // language picker shows up here too.
+        rows += Item(
+            id = ID_LANGUAGE,
+            icon = R.drawable.ic_language_24px,
+            title = getString(R.string.pref_language),
+            summary = LocaleUtils.nameOf(LocaleUtils.currentTag(), getString(R.string.language_system)),
+        )
         rows += Item(
             id = ID_SHOW_RSS,
             icon = R.drawable.ic_rss_feed_24px,
@@ -202,6 +212,8 @@ class SettingsFragment : Fragment() {
 
             ID_THEME -> showThemeDialog()
 
+            ID_LANGUAGE -> showLanguageDialog()
+
             ID_WEBUI_ACCESS -> showWebuiAccessDialog()
 
             ID_CHECK_UPDATE -> checkUpdate()
@@ -261,6 +273,28 @@ class SettingsFragment : Fragment() {
             .setSingleChoiceItems(labels, current) { dialog, which ->
                 prefs.themeMode = modes[which]
                 ThemeUtils.applyThemeMode(modes[which])
+                dialog.dismiss()
+                rebuildRows()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Single-choice language picker: the system language plus every language
+     * the app ships translations for, each under its native name. AppCompat
+     * recreates the started activities, so every string switches at once.
+     */
+    private fun showLanguageDialog() {
+        val tags = listOf(LocaleUtils.TAG_SYSTEM) + LocaleUtils.supported.map { it.tag }
+        val labels = tags.map { LocaleUtils.nameOf(it, getString(R.string.language_system)) }.toTypedArray()
+        val current = tags.indexOf(LocaleUtils.currentTag()).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.pref_language)
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                val tag = tags[which]
+                prefs.appLanguage = tag
+                LocaleUtils.apply(tag)
                 dialog.dismiss()
                 rebuildRows()
             }
@@ -417,6 +451,7 @@ class SettingsFragment : Fragment() {
         private const val ID_QB_SETTINGS = 1
         private const val ID_DYNAMIC_COLORS = 2
         private const val ID_THEME = 3
+        private const val ID_LANGUAGE = 15
         private const val ID_SHOW_RSS = 5
         private const val ID_SHOW_SEARCH = 13
         private const val ID_WEBUI_ACCESS = 7
