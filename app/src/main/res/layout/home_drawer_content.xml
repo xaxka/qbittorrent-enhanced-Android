@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Faithful port of LibreTorrent home_drawer_content.xml (GPL-3.0):
      same structure, margins (root padding 12dp + 16dp child margins),
-     TitleLarge section headers and stock M3 filter chips (checkmark on
-     selection, no restyle). Deliberate deviations, all functional:
-     - the chip groups sit in equal-column grids (EqualColumnsChipGroup)
-       instead of LibreTorrent's free-flowing wrap; selection is signalled
-       by the container color (no checkmark — it stole label width and
-       caused avoidable "…"), inner paddings are tightened, and the grid
-       steps down a column (3 → 2 → 1) when a translation's longest label
-       would not fit its cell;
+     TitleLarge section headers and free-flowing chip rows. Filter selection
+     is signalled by the container color (no leading checkmark), with compact
+     chip padding and a one-line ellipsis for unusually long custom labels.
+     Deliberate deviations, all functional:
      - stat rows are wrapped in full-width clickable rows: the port opens
        the quick speed-limit sheet from the download/upload rows and the
        statistics popup from the port/DHT rows (LibreTorrent's rows are
@@ -156,7 +152,7 @@
                 app:icon="@drawable/ic_filter_list_off_24px" />
         </RelativeLayout>
 
-        <io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup
+        <com.google.android.material.chip.ChipGroup
             android:id="@+id/drawer_status_chip_group"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -261,7 +257,7 @@
                 android:layout_height="wrap_content"
                 android:checkable="true"
                 android:text="@string/drawer_status_error" />
-        </io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup>
+        </com.google.android.material.chip.ChipGroup>
 
         <com.google.android.material.divider.MaterialDivider
             android:layout_width="match_parent"
@@ -308,7 +304,7 @@
             </com.google.android.material.button.MaterialButtonToggleGroup>
         </RelativeLayout>
 
-        <io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup
+        <com.google.android.material.chip.ChipGroup
             android:id="@+id/drawer_sorting_chip_group"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -405,7 +401,7 @@
                 android:layout_height="wrap_content"
                 android:checkable="true"
                 android:text="@string/drawer_sorting_completion_date" />
-        </io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup>
+        </com.google.android.material.chip.ChipGroup>
 
         <com.google.android.material.divider.MaterialDivider
             android:layout_width="match_parent"
@@ -444,7 +440,7 @@
                 app:icon="@drawable/ic_filter_list_off_24px" />
         </RelativeLayout>
 
-        <io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup
+        <com.google.android.material.chip.ChipGroup
             android:id="@+id/drawer_categories_chip_group"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -460,7 +456,7 @@
                 android:layout_height="wrap_content"
                 android:checkable="true"
                 android:text="@string/no_category" />
-        </io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup>
+        </com.google.android.material.chip.ChipGroup>
 
         <com.google.android.material.divider.MaterialDivider
             android:layout_width="match_parent"
@@ -499,7 +495,7 @@
                 app:icon="@drawable/ic_filter_list_off_24px" />
         </RelativeLayout>
 
-        <io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup
+        <com.google.android.material.chip.ChipGroup
             android:id="@+id/drawer_tags_chip_group"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -515,6 +511,6 @@
                 android:layout_height="wrap_content"
                 android:checkable="true"
                 android:text="@string/no_tags" />
-        </io.github.xixka.qbittorrent.ui.customviews.EqualColumnsChipGroup>
+        </com.google.android.material.chip.ChipGroup>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

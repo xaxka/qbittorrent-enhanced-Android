@@ -79,14 +79,10 @@
         <item name="trackCornerRadius">50%</item>
     </style>
 
-    <!-- Drawer filter chips, laid out in equal-column grids
-         (EqualColumnsChipGroup). Selection is signalled by the container
-         color alone — the leading checkmark is suppressed because it shoves
-         the label sideways in a fixed-width cell and causes avoidable "…".
-         Inner paddings are tightened (default M3 reserves ~24dp) so the
-         label gets most of the cell; single line + end ellipsis stays as
-         the last-resort clip. Long translations are handled by the grid
-         itself (adaptive column fallback), not by smaller text. -->
+    <!-- Drawer filter chips use the container color alone for selection;
+         suppressing the leading checkmark keeps labels aligned and leaves
+         more room for text. Compact horizontal padding is retained, with a
+         one-line end ellipsis only for unusually long custom labels. -->
     <style name="Widget.App.Chip.Filter" parent="Widget.Material3.Chip.Filter">
         <item name="checkedIconVisible">false</item>
         <item name="chipStartPadding">4dp</item>
