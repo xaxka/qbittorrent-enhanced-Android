@@ -40,8 +40,11 @@ env:
   QBT_REF: 07dd446f6a654187c5e24f6156bc934b4c6b8110
   # Human version of the bundled engine — also used as the app versionName,
   # so the app version matches upstream qBittorrent-Enhanced instead of a
-  # date-looking number that reads as a "too high" version.
-  QBT_VERSION: 5.3.1.10
+  # date-looking number that reads as a "too high" version. A fourth
+  # component is an app-only revision on top of the same pinned engine,
+  # used when a new stable release ships without an engine bump (the
+  # update checker still keys on the versionCode in the release body).
+  QBT_VERSION: 5.3.1.10.1
   # libtorrent v1.2.20 (pinned tag). Deliberately NOT the 2.x series: 2.x
   # defaults to mmap-backed storage, whose page-cache mappings make the
   # resident set balloon on memory-constrained Android devices; the 1.2
@@ -428,14 +431,35 @@ jobs:
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
           name: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
-          # Release notes stay minimal — exactly these four lines; the
-          # readable explanation (ABI table, signing, update check) lives
-          # in the README's Download section instead.
+          # The four metadata lines stay first and verbatim: the in-app
+          # UpdateChecker parses "Version: … (versionCode N)" from the body,
+          # and nothing below may mention "versionCode" before that line.
+          # They are followed by the changelog — English first, then Chinese.
           body: |
             Ref: ${{ github.ref_name }}
             Commit: ${{ env.SHORT_SHA }}
             Built at: ${{ env.BUILT_AT }}
             Version: ${{ env.VERSION_NAME }} (versionCode ${{ env.VERSION_CODE }})
+
+            ## Changelog (since v5.3.1.10)
+
+            - **Breaking change:** remote qBittorrent server connections have been removed. The app only drives its bundled engine; saved remote profiles (including their passwords) are purged on first start. The LAN WebUI access info (address, login, password) is now shown in a dialog behind a row in the qBittorrent section of Settings.
+            - Search: bundled CPython 3.13.15 runtime (static, per ABI), so search plugins run without any external Python; runtime wiring and diagnostics added.
+            - Settings: new "Interface language" picker (System / English / 简体中文); also works below Android 13 and stays in sync with the system per-app language setting.
+            - Drawer: filter chips (status, sorting, categories, tags) now flow in free-flowing rows instead of fixed equal-column grids; selection is shown by the container colour, long labels ellipsize on one line.
+            - Fix: editing a tracker now works — the app sent `origUrl` instead of the required `url`, so the engine rejected every call with 400.
+            - Removed the dead API calls (`toggleSuperSeeding`, `setSequentialDownload`) and the pre-5.3 preference keys kept for remote engines.
+            - CI: faster incremental runtime builds; hardened verification of the static CPython build.
+
+            ## 更新日志（自 v5.3.1.10）
+
+            - **破坏性变更：** 移除远程 qBittorrent 服务器连接。应用仅驱动内置引擎；首次启动时清除已保存的远程配置（含密码）。局域网 WebUI 访问信息（地址、用户名、密码）改为在「设置 → qBittorrent」分区的行内弹窗显示。
+            - 搜索：内置 CPython 3.13.15 运行时（按 ABI 静态编译），搜索插件无需外部 Python；接入运行时并提供诊断信息。
+            - 设置：新增「界面语言」选择（跟随系统 / English / 简体中文），Android 13 以下同样生效，并与系统「应用语言」设置保持同步。
+            - 抽屉：筛选标签（状态、排序、分类、标签）由固定等宽网格改为自由流式排列；选中以容器颜色表示，过长标签单行省略。
+            - 修复：编辑 Tracker 现已生效——此前发送的是 `origUrl` 而非引擎要求的 `url`，每次调用都被引擎以 400 拒绝。
+            - 移除无效的 API 调用（`toggleSuperSeeding`、`setSequentialDownload`）及为远程引擎保留的 5.3 之前的偏好键。
+            - CI：加快增量运行时构建；加固 CPython 静态构建校验。
           prerelease: ${{ github.ref_type != 'tag' }}
           make_latest: ${{ github.ref_type == 'tag' && 'true' || 'false' }}
           files: release-out/*.apk
