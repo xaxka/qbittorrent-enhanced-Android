@@ -25,6 +25,25 @@ object NoxConfig {
 
     const val BINARY_LIB_NAME = "libqbittorrent-nox.so"
 
+    /**
+     * Name of the bundled CPython interpreter. The CI builds CPython 3.13 as
+     * a PIE executable and installs it into jniLibs under this `lib*.so` name
+     * so the package installer extracts it into the executable
+     * nativeLibraryDir. Its major version must match the stdlib archive
+     * below: qBittorrent's search engine requires Python >= 3.13.
+     */
+    const val PYTHON_INTERPRETER_LIB_NAME = "libpython3.13.so"
+
+    /**
+     * Device-side name of the pure-Python standard library shipped next to
+     * the interpreter. Android only extracts `lib*.so` entries from the
+     * APK's `lib/<abi>/` directory for non-debuggable apps, so CI packages
+     * the canonical `python313.zip` build artifact as
+     * `libpython313.zip.so`; CPython's getpath is patched to that exact
+     * prefix landmark. The CI-out `python313.zip` is not present on device.
+     */
+    const val PYTHON_STDLIB_ZIP_NAME = "libpython313.zip.so"
+
     /** Username of the local engine WebUI (the qBittorrent default). */
     const val WEBUI_USERNAME = "admin"
 
@@ -43,8 +62,73 @@ object NoxConfig {
     fun configFile(context: android.content.Context): File =
         File(configDir(context), "qBittorrent.conf")
 
+    /**
+     * The extracted native library directory. It is executable but not
+     * writable by the app, which is exactly what Android's W^X policy
+     * requires. Null when the platform did not provide the directory, e.g.
+     * in a stripped unit-test environment.
+     */
+    fun nativeLibraryDir(context: android.content.Context): File? = runCatching {
+        context.applicationInfo?.nativeLibraryDir
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::File)
+    }.getOrNull()
+
+    /**
+     * Candidate interpreter file, whether or not it exists. Diagnostics use
+     * the path even when the file is absent; engine seeding only uses it when
+     * [File.isFile] is true.
+     */
+    fun pythonInterpreterFile(context: android.content.Context): File? =
+        nativeLibraryDir(context)?.let { File(it, PYTHON_INTERPRETER_LIB_NAME) }
+
+    /**
+     * Candidate device-side standard-library archive
+     * (`libpython313.zip.so`), whether or not it exists.
+     */
+    fun pythonStdlibZipFile(context: android.content.Context): File? =
+        nativeLibraryDir(context)?.let { File(it, PYTHON_STDLIB_ZIP_NAME) }
+
+    /** Absolute interpreter path when the bundled runtime is actually present. */
+    fun bundledPythonInterpreterPath(context: android.content.Context): String? =
+        pythonInterpreterFile(context)?.takeIf { it.isFile }?.absolutePath
+
     // Managed settings: values the app owns and re-applies on every start.
     private const val KEY_SAVE_PATH = "Session\\DefaultSavePath"
+
+    /**
+     * qBittorrent stores the search-engine interpreter path as the bare key
+     * `pythonExecutablePath` inside its `Search` group, which the flat INI
+     * dialect writes as `[Preferences] Search\pythonExecutablePath=…`.
+     */
+    private const val KEY_PYTHON_PATH = "Search\\pythonExecutablePath"
+
+    /**
+     * Private app state recording the LAST interpreter path value this class
+     * itself wrote into qBittorrent.conf. Only that exact value may be
+     * migrated: when Android remounts the APK under a new nativeLibraryDir,
+     * and also on the CPython runtime upgrade (the 3.12 build recorded its
+     * `.../libpython3.12.so` path here, which the 3.13 build replaces with
+     * `.../libpython3.13.so`). Every other non-empty value is a user choice
+     * and is preserved.
+     *
+     * This lives in a dedicated preferences file: it contains a filesystem
+     * path only, never credentials or other engine state.
+     */
+    private const val RUNTIME_PREFS_FILE = "nox_runtime_state"
+    private const val KEY_LAST_SEEDED_PYTHON_PATH = "last_seeded_python_path"
+
+    private fun lastSeededPythonPath(context: android.content.Context): String? =
+        context.getSharedPreferences(RUNTIME_PREFS_FILE, android.content.Context.MODE_PRIVATE)
+            .getString(KEY_LAST_SEEDED_PYTHON_PATH, null)
+            ?.takeIf { it.isNotBlank() }
+
+    private fun recordSeededPythonPath(context: android.content.Context, path: String) {
+        context.getSharedPreferences(RUNTIME_PREFS_FILE, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_SEEDED_PYTHON_PATH, path)
+            .apply()
+    }
 
     /*
      * Where the engine keeps its WebUI settings. qBittorrent-Enhanced 5.3
@@ -205,10 +289,22 @@ object NoxConfig {
         // legacy layout from older app versions (never read by the engine)
         File(profileDir(context), "qBittorrent/qBittorrent.conf").delete()
 
+        // Seed the bundled interpreter only when it is really present. On a
+        // build without the Python runtime the key stays absent/blank, which
+        // keeps qBittorrent's normal auto-detection behaviour.
+        val pythonPath = bundledPythonInterpreterPath(context)
+
         if (!conf.isFile) {
-            writeDefaultConfig(conf, webUiPort, lanAccess, savePath, username, password)
+            writeDefaultConfig(conf, webUiPort, lanAccess, savePath, username, password, pythonPath)
+            // Record only after the config was written, and only when this
+            // APK actually shipped the runtime we seeded.
+            if (pythonPath != null) recordSeededPythonPath(context, pythonPath)
         } else {
-            patchConfig(conf, webUiPort, lanAccess, savePath, username, password)
+            val seeded = patchConfig(
+                conf, webUiPort, lanAccess, savePath, username, password,
+                pythonPath, lastSeededPythonPath(context),
+            )
+            if (seeded != null) recordSeededPythonPath(context, seeded)
         }
         return webUiPort
     }
@@ -220,6 +316,7 @@ object NoxConfig {
         savePath: String,
         username: String,
         password: String,
+        pythonPath: String?,
     ) {
         val address = if (lanAccess) "*" else "127.0.0.1"
         conf.writeText(
@@ -254,7 +351,14 @@ object NoxConfig {
                 append("Connection\\GlobalDLLimit=-1\n")
                 append("Connection\\GlobalUPLimit=-1\n")
                 // keep the memory footprint moderate on Android devices
-                append("Advanced\\socket_backlog_size=256\n\n")
+                append("Advanced\\socket_backlog_size=256\n")
+                // Bundled search-engine interpreter. Written only when the
+                // jniLibs payload is present; qBittorrent's desktop default
+                // (PATH auto-detection) stays in effect otherwise.
+                if (pythonPath != null) {
+                    append(KEY_PYTHON_PATH).append('=').append(escapePath(pythonPath)).append('\n')
+                }
+                append('\n')
                 append("[").append(WEBUI_SECTION).append("]\n")
                 append("$KEY_WEBUI_ADDRESS=").append(address).append('\n')
                 append("$KEY_WEBUI_HOST_VALIDATION=false\n")
@@ -291,6 +395,15 @@ object NoxConfig {
      * line-level rewrite is sufficient (the WebUI keys are matched in both
      * of their layouts, see [WEBUI_SECTION]). Missing keys/sections are
      * appended.
+     *
+     * @param pythonPath absolute path of the bundled interpreter in this
+     *   install, or null when the APK did not ship one.
+     * @param lastSeededPath the exact value this class wrote on a previous
+     *   run (from [lastSeededPythonPath]); only that value is migrated, both
+     *   when the native-library directory changes and when a new APK ships a
+     *   different runtime (3.12 -> 3.13).
+     * @return the interpreter path this call seeded, or null when the config
+     *   kept its existing (user) value or no runtime was available.
      */
     private fun patchConfig(
         conf: File,
@@ -299,7 +412,9 @@ object NoxConfig {
         savePath: String,
         username: String,
         password: String,
-    ) {
+        pythonPath: String?,
+        lastSeededPath: String?,
+    ): String? {
         val address = if (lanAccess) "*" else "127.0.0.1"
         val webuiManaged = mapOf(
             KEY_WEBUI_ADDRESS to address,
@@ -320,9 +435,12 @@ object NoxConfig {
         )
         val desired = mutableMapOf(KEY_SAVE_PATH to escapePath(savePath))
         val remaining = desired.toMutableMap()
+        val pythonValue = pythonPath?.let { escapePath(it) }
         // managed WebUI keys without a line in [WebUI], appended below
         val webuiMissing = webuiManaged.keys.toMutableSet()
         var bootstrapMigrated = false
+        var pythonPathSeen = false
+        var seededPythonPath: String? = null
         var currentSection = ""
         val lines = conf.readLines().map { line ->
             var result = line
@@ -346,6 +464,38 @@ object NoxConfig {
                     result = "$key=$value"
                     webuiMissing -= key
                     break
+                }
+            }
+            // Interpreter value policy:
+            //  * blank (qBittorrent's "auto-detect") -> fill with the bundled
+            //    path when this APK ships one;
+            //  * exactly the value this app seeded last time -> app-managed,
+            //    so migrate it when Android remounted the APK under a new
+            //    nativeLibraryDir or when a new APK ships a different runtime
+            //    (the 3.12 -> 3.13 upgrade: last_seeded_python_path still
+            //    holds the old libpython3.12.so path). If this APK ships no
+            //    runtime at all, that recorded path now points at a file the
+            //    package does not contain, so the line is blanked back to
+            //    auto-detect instead of keeping a dead 3.12 default;
+            //  * every other non-empty value -> a user choice, never touched.
+            if (line.startsWith("$KEY_PYTHON_PATH=")) {
+                pythonPathSeen = true
+                val currentValue = line.removePrefix("$KEY_PYTHON_PATH=")
+                    .trim()
+                    .removeSurrounding("\"")
+                when {
+                    currentValue.isBlank() && pythonValue != null -> {
+                        result = "$KEY_PYTHON_PATH=$pythonValue"
+                        seededPythonPath = pythonPath
+                    }
+                    lastSeededPath != null && currentValue == lastSeededPath -> {
+                        if (pythonValue != null && currentValue != pythonPath) {
+                            result = "$KEY_PYTHON_PATH=$pythonValue"
+                            seededPythonPath = pythonPath
+                        } else if (pythonValue == null) {
+                            result = "$KEY_PYTHON_PATH="
+                        }
+                    }
                 }
             }
             // One-time migration of dead app-managed bootstrap lists (the
@@ -376,17 +526,18 @@ object NoxConfig {
             if (!present) remaining[key] = value
         }
 
+        // Bundled interpreter: add the key when this profile predates it.
+        // Absence is not a user choice, so it is safe to seed.
+        if (!pythonPathSeen && pythonValue != null && pythonPath != null) {
+            remaining[KEY_PYTHON_PATH] = pythonValue
+            seededPythonPath = pythonPath
+        }
+
         if (remaining.isNotEmpty()) {
-            // append missing keys under their sections (create section if absent)
+            // append missing keys INSIDE their sections (create section if absent)
             val bySection = remaining.entries.groupBy({ sectionOf(it.key) }, { it.key })
-            val sections = mutableSetOf<String>()
-            lines.forEach { l -> if (l.startsWith("[") && l.endsWith("]")) sections.add(l) }
             for ((section, keys) in bySection) {
-                if ("[$section]" !in sections) {
-                    lines.add("")
-                    lines.add("[$section]")
-                }
-                for (k in keys) lines.add("$k=${remaining.getValue(k)}")
+                appendToSection(lines, section, keys.map { it to remaining.getValue(it) })
             }
         }
 
@@ -395,26 +546,64 @@ object NoxConfig {
         // migration then replaces the appended value with the identical
         // pre-5.3 line patched above.
         if (webuiMissing.isNotEmpty()) {
-            if (lines.none { it == "[$WEBUI_SECTION]" }) {
-                lines.add("")
-                lines.add("[$WEBUI_SECTION]")
-            }
-            for (key in webuiMissing) lines.add("$key=${webuiManaged.getValue(key)}")
+            appendToSection(
+                lines,
+                WEBUI_SECTION,
+                webuiMissing.map { it to webuiManaged.getValue(it) },
+            )
         }
         conf.writeText(lines.joinToString("\n", postfix = "\n"))
+        return seededPythonPath
     }
 
     /**
      * QSettings layout of qBittorrent.conf: the INI section is the PARENT
      * group of the key's first path component — `Session\…` keys live under
-     * [BitTorrent], mirroring exactly how writeDefaultConfig lays them out.
-     * Deriving the section from the first component itself would append
-     * `Session\…` under a [Session] header, where the engine (reading the
-     * full key `Session\Session\…`) would never find it.
+     * [BitTorrent], while `Connection\…`, `Search\…` and `Advanced\…` keys
+     * live under [Preferences], mirroring exactly how writeDefaultConfig
+     * lays them out. Deriving the section from the first component itself
+     * would append `Session\…` under a [Session] header, where the engine
+     * (reading the full key `Session\Session\…`) would never find it.
      */
     private fun sectionOf(key: String): String = when (key.substringBefore('\\')) {
         "Session" -> "BitTorrent"
+        "Connection", "Search", "Advanced" -> "Preferences"
         else -> key.substringBefore('\\')
+    }
+
+    /**
+     * Inserts `key=value` pairs at the END of the named INI section, creating
+     * the section when needed. The previous append-at-file-end behaviour put
+     * a key under whatever section happened to be last (e.g. a
+     * `Search\pythonExecutablePath` line after `[WebUI]` would be read by
+     * the engine as `WebUI\Search\pythonExecutablePath`).
+     */
+    private fun appendToSection(
+        lines: MutableList<String>,
+        section: String,
+        entries: List<Pair<String, String>>,
+    ) {
+        if (entries.isEmpty()) return
+        val header = "[$section]"
+        val headerIndex = lines.indexOfFirst { it.trim() == header }
+        if (headerIndex < 0) {
+            if (lines.isNotEmpty() && lines.last().isNotBlank()) lines.add("")
+            lines.add(header)
+            entries.forEach { (key, value) -> lines.add("$key=$value") }
+            return
+        }
+        var sectionEnd = lines.size
+        for (i in headerIndex + 1 until lines.size) {
+            val trimmed = lines[i].trim()
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                sectionEnd = i
+                break
+            }
+        }
+        // keep the blank separator that precedes the next section
+        var insertAt = sectionEnd
+        while (insertAt > headerIndex + 1 && lines[insertAt - 1].isBlank()) insertAt--
+        lines.addAll(insertAt, entries.map { (key, value) -> "$key=$value" })
     }
 
     /**

@@ -1,16 +1,28 @@
 name: Android CI
 
+# Pure docs/ADR changes skip the expensive 3-ABI cross-compile + APK pipeline.
+# Mixed code+docs changes still run: paths-ignore only skips a run when every
+# changed path matches. Manual workflow_dispatch runs are never path-filtered.
 on:
   push:
     branches:
       - master
       - main
+      # Feature branches build the same per-ABI APKs so a branch can be
+      # validated before review/merge. The build job deliberately does NOT
+      # publish the rolling `dev` release or delete its assets for these runs
+      # (see the release-step conditions below).
+      - 'feature/**'
     tags:
       # official (stable) releases: pushing v<version> builds the same
       # APKs but publishes them as a regular (non-prerelease) release on
       # that tag instead of the rolling dev channel
       - 'v*'
+    paths-ignore:
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
   workflow_dispatch:
 
 # Rapid successive pushes cancel the obsolete in-flight run instead of
@@ -39,6 +51,25 @@ env:
   # magnets lose DHT-side metadata fetch; v1 magnets and tracker/PeX
   # metadata paths are unaffected.)
   LT_REF: 2e537ee7afcfa92d02862d81c53db2a363bfdd1e
+  # Bundled CPython runtime for the Search engine plugins (nova2.py). The
+  # interpreter is cross-compiled for each ABI with static extension modules
+  # and static OpenSSL/zlib/bzip2/liblzma; the standard library ships as
+  # libpython313.zip.so because Android's installer only extracts lib*.so
+  # entries from lib/<abi>/ (see .github/scripts/build-qbt-nox-bionic.sh).
+  # 3.13 is mandatory: the pinned qBittorrent-Enhanced engine declares
+  # PythonInfo::MINIMUM_SUPPORTED_VERSION as 3.13.0 in
+  # src/base/utils/foreignapps.h, so pythonInfo() rejects a 3.12 runtime.
+  # Bump PYTHON_RUNTIME_REV whenever the CPython recipe/patches change. It is
+  # part of the final qbt-out key and of the script's python-$PYTHON_VER-$REV
+  # stage marker, so the packaged payload and the Python install are rebuilt.
+  # The dependency-prefix key deliberately omits it (see the restore step):
+  # that prefix is keyed by dependency versions only, so a Python-only recipe
+  # change reuses Qt/Boost/OpenSSL/etc. For a shared-dependency build-parameter
+  # change, bump that dependency's version (or the genN prefix generation).
+  PYTHON_VER: 3.13.15
+  PYTHON_RUNTIME_REV: r5
+  BZIP2_VER: 1.0.8
+  XZ_VER: 5.6.4
   ANDROID_PLATFORM: android-24
   NDK_CCACHE: ccache
 
@@ -46,8 +77,10 @@ jobs:
   # ---------------------------------------------------------------------
   # Cross-compile qbittorrent-enhanced-nox from source for Android
   # (bionic dynamic-linked build, per the OpenListAndroid pipeline:
-  #  Qt6 static + openssl-linked + libtorrent 1.2 + zlib-ng compat).
-  # The resulting binary is packaged as libqbittorrent-nox.so into the
+  #  Qt6 static + openssl-linked + libtorrent 1.2 + zlib-ng compat), plus a
+  #  static-extension CPython 3.13 runtime for the Search engine plugins.
+  # The engine is packaged as libqbittorrent-nox.so; the interpreter as
+  # libpython3.13.so; and the stdlib archive as libpython313.zip.so into the
   # jniLibs of the main source set.
   # ---------------------------------------------------------------------
   qbt-nox:
@@ -72,7 +105,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: qbt-out
-          key: qbt-nox-bionic-${{ matrix.ABI }}-qbt${{ env.QBT_REF }}-lt${{ env.LT_REF }}-qt${{ env.QT_VER }}-ssl${{ env.OPENSSL_VER }}-v1
+          # qt/boost/ssl/zlib/py/bz2/xz and PYTHON_RUNTIME_REV are part of the
+          # key: the cached qbt-out contains libpython3.13.so and python313.zip,
+          # so a dependency-version or Python-recipe change must invalidate it
+          # (never reuse an old payload).
+          key: qbt-nox-bionic-${{ matrix.ABI }}-qbt${{ env.QBT_REF }}-lt${{ env.LT_REF }}-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ env.PYTHON_RUNTIME_REV }}-v2
 
       - name: Set up NDK r27c
         if: steps.nox-cache.outputs.cache-hit != 'true'
@@ -87,6 +124,16 @@ jobs:
         if: steps.nox-cache.outputs.cache-hit != 'true'
         run: command -v ccache >/dev/null 2>&1 || { sudo apt-get update -q; sudo apt-get install -yq ccache; }
 
+      # CPython cross-compilation requires a build-host interpreter with the
+      # same major.minor as the target (configure --with-build-python, frozen
+      # modules). Pin the patch release explicitly so the moving python3 on
+      # ubuntu-latest cannot break the bytecode/build-python contract.
+      - name: Set up CPython ${{ env.PYTHON_VER }} (host build interpreter)
+        if: steps.nox-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VER }}
+
       # qtbase's QtPlatformAndroid.cmake requires find_package(Java REQUIRED)
       - name: Set up JDK 17 (temurin)
         if: steps.nox-cache.outputs.cache-hit != 'true'
@@ -95,15 +142,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Dependency prefix cache: reusable across runs (Qt/OpenSSL/zlib-ng/Boost installs)
+      # Dependency prefix cache: keyed only by the install inputs it contains
+      # (Qt/Boost/OpenSSL/zlib-ng/CPython version/bzip2/xz and the genN layout
+      # generation). PYTHON_RUNTIME_REV is intentionally NOT part of this key:
+      # a Python-only recipe change must reuse the expensive Qt/Boost/OpenSSL/
+      # zlib/bzip2/xz installs. Python itself still rebuilds because the
+      # script's stage marker is python-$PYTHON_VER-$PYTHON_RUNTIME_REV, so a
+      # restored prefix misses only that stage; build_python() then removes
+      # prefix/python and reinstalls CPython there, leaving the other trees
+      # intact. The restore key and the save key below must stay identical.
       - name: Restore dependency prefix
         if: steps.nox-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: qbt-prefix
-          key: qbt-prefix-${{ matrix.ABI }}-gen1-${{ github.run_id }}
+          key: qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ github.run_id }}
           restore-keys: |
-            qbt-prefix-${{ matrix.ABI }}-gen1-
+            qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-
 
       - name: Restore ccache
         if: steps.nox-cache.outputs.cache-hit != 'true'
@@ -115,10 +170,11 @@ jobs:
             qbt-ccache-${{ matrix.ABI }}-v1-
 
       # Full bionic cross-compile pipeline from OpenListAndroid: zlib-ng → OpenSSL
-      # → Boost headers → host Qt (aqt) → android Qt (static) → libtorrent 1.2
-      # → qBittorrent-Enhanced-nox. install_output() in the script also bundles
-      # libc++_shared.so (32-bit ARM sysroot dir is "arm-linux-androideabi")
-      # and validates e_type=DYN + PT_INTERP + bionic-only NEEDED deps.
+      # → bzip2/liblzma → CPython (static ext) → Boost headers → host Qt (aqt)
+      # → android Qt (static) → libtorrent 1.2 → qBittorrent-Enhanced-nox.
+      # install_output() bundles libc++_shared.so (32-bit ARM sysroot dir is
+      # "arm-linux-androideabi") and validates e_type=DYN + PT_INTERP +
+      # bionic-only NEEDED deps for both the engine and CPython.
       - name: Build qbittorrent-enhanced-nox (bionic)
         if: steps.nox-cache.outputs.cache-hit != 'true'
         env:
@@ -138,7 +194,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: qbt-prefix
-          key: qbt-prefix-${{ matrix.ABI }}-gen1-${{ github.run_id }}
+          key: qbt-prefix-${{ matrix.ABI }}-gen2-qt${{ env.QT_VER }}-boost${{ env.BOOST_VER }}-ssl${{ env.OPENSSL_VER }}-zlib${{ env.ZLIB_NG_VER }}-py${{ env.PYTHON_VER }}-bz${{ env.BZIP2_VER }}-xz${{ env.XZ_VER }}-${{ github.run_id }}
 
       - name: Save ccache
         if: ${{ always() && steps.nox-cache.outputs.cache-hit != 'true' }}
@@ -152,6 +208,12 @@ jobs:
           ls -laR qbt-out
           test -s "qbt-out/${{ matrix.ABI }}/libqbittorrent-nox.so" || { echo "missing libqbittorrent-nox.so"; exit 1; }
           test -s "qbt-out/${{ matrix.ABI }}/libc++_shared.so" || { echo "missing libc++_shared.so"; exit 1; }
+          # Bundled Python runtime: the interpreter + canonical stdlib archive
+          # must survive cache hits too (they are written by the same script).
+          test -s "qbt-out/${{ matrix.ABI }}/libpython3.13.so" || { echo "missing libpython3.13.so"; exit 1; }
+          test -s "qbt-out/${{ matrix.ABI }}/python313.zip" || { echo "missing python313.zip"; exit 1; }
+          unzip -t "qbt-out/${{ matrix.ABI }}/python313.zip" > /dev/null
+          unzip -l "qbt-out/${{ matrix.ABI }}/python313.zip" | grep -q 'encodings/__init__.py' || { echo "python313.zip has wrong internal layout"; exit 1; }
 
       - name: Upload nox libs
         uses: actions/upload-artifact@v4
@@ -216,12 +278,28 @@ jobs:
           echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           echo "versionName=$VERSION_NAME versionCode=$VERSION_CODE"
 
-      - name: Download nox libs into jniLibs
+      - name: Download nox libs into staging
         uses: actions/download-artifact@v4
         with:
           pattern: qbt-nox-*
-          path: app/src/main/jniLibs
+          path: qbt-dist
           merge-multiple: true
+
+      # Keep qbt-out's canonical python313.zip as the build/cache artifact, but
+      # put it into jniLibs under a lib*.so name. Android's native-library
+      # installer only extracts entries matching lib*.so from lib/<abi>/ (the
+      # only exception is gdbserver in debuggable APKs), so a flat
+      # python313.zip would never appear in nativeLibraryDir. This name is
+      # also the ZIP_LANDMARK patched into CPython's getpath.py.
+      - name: Stage native libs into jniLibs
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mkdir -p "app/src/main/jniLibs/$abi"
+            for lib in libqbittorrent-nox.so libc++_shared.so libpython3.13.so; do
+              cp "qbt-dist/$abi/$lib" "app/src/main/jniLibs/$abi/$lib"
+            done
+            cp "qbt-dist/$abi/python313.zip" "app/src/main/jniLibs/$abi/libpython313.zip.so"
+          done
 
       - name: Verify jniLibs
         run: |
@@ -229,6 +307,8 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -s "app/src/main/jniLibs/$abi/libqbittorrent-nox.so" || { echo "ERROR: missing libqbittorrent-nox.so for $abi"; exit 1; }
             test -s "app/src/main/jniLibs/$abi/libc++_shared.so" || { echo "ERROR: missing libc++_shared.so for $abi"; exit 1; }
+            test -s "app/src/main/jniLibs/$abi/libpython3.13.so" || { echo "ERROR: missing libpython3.13.so for $abi"; exit 1; }
+            test -s "app/src/main/jniLibs/$abi/libpython313.zip.so" || { echo "ERROR: missing libpython313.zip.so for $abi"; exit 1; }
           done
 
       # Release builds are signed with the committed CI key (see
@@ -241,13 +321,44 @@ jobs:
       - name: List APK outputs
         run: find app/build/outputs/apk -name '*.apk' -exec ls -la {} \;
 
-      - name: Verify APKs contain the nox engine
+      - name: Verify APKs contain the nox engine and bundled Python
         run: |
           for abi in arm64-v8a armeabi-v7a x86_64; do
             apk="app/build/outputs/apk/release/app-${abi}-release.apk"
             echo "== $apk =="
             test -f "$apk" || { echo "ERROR: missing split APK $apk"; exit 1; }
             unzip -l "$apk" | grep -E 'libqbittorrent-nox.so|libc\+\+_shared.so' || { echo "ERROR: nox engine missing in $apk"; exit 1; }
+            # The interpreter and its stdlib payload must be entries in this
+            # ABI's APK. The stdlib is named lib*.so on purpose (installer
+            # extraction, see the staging step above).
+            unzip -l "$apk" | grep -q "lib/$abi/libpython3.13.so" || { echo "ERROR: libpython3.13.so missing in $apk"; exit 1; }
+            unzip -l "$apk" | grep -q "lib/$abi/libpython313.zip.so" || { echo "ERROR: libpython313.zip.so missing in $apk"; exit 1; }
+            # Extract the stdlib payload and prove it is the real, clean zip
+            # (top-level os.py/encodings, no test/tkinter/lib-dynload junk).
+            pyzip="$(mktemp -d)/python313.zip"
+            unzip -p "$apk" "lib/$abi/libpython313.zip.so" > "$pyzip"
+            unzip -t "$pyzip" > /dev/null
+            unzip -l "$pyzip" | grep -q 'encodings/__init__.py' || { echo "ERROR: stdlib zip layout broken in $apk"; exit 1; }
+            unzip -l "$pyzip" | grep -qE '[[:space:]]os\.py$' || { echo "ERROR: stdlib zip missing os.py in $apk"; exit 1; }
+            if unzip -l "$pyzip" | grep -Eq '(^|[[:space:]/])(test|tests|tkinter|turtledemo|ensurepip|venv|lib2to3|site-packages|lib-dynload)/'; then
+              echo "ERROR: stdlib zip contains junk modules in $apk"; exit 1
+            fi
+            rm -rf "$(dirname "$pyzip")"
+            # Every split APK must carry the complete upstream license texts
+            # for the bundled CPython/bzip2/liblzma payload.
+            for lic in \
+              assets/licenses/CPython-3.13.15-LICENSE.txt \
+              assets/licenses/bzip2-1.0.8-LICENSE.txt \
+              assets/licenses/XZ-Utils-5.6.4-COPYING.txt \
+              assets/licenses/XZ-Utils-5.6.4-COPYING.0BSD.txt \
+              assets/licenses/XZ-Utils-5.6.4-COPYING.GPLv2.txt \
+              assets/licenses/XZ-Utils-5.6.4-COPYING.GPLv3.txt \
+              assets/licenses/XZ-Utils-5.6.4-COPYING.LGPLv2.1.txt
+            do
+              unzip -l "$apk" | grep -Fq "$lic" || {
+                echo "ERROR: missing license asset $lic in $apk"; exit 1
+              }
+            done
           done
 
       - name: Verify APKs are signed
@@ -288,8 +399,11 @@ jobs:
       # names — wipe ALL existing assets before publishing so the release
       # always exposes exactly the three current APKs. Official tag builds
       # never touch the dev channel, so they skip this step.
+      # Only master/main pushes may touch the rolling dev release. PR and
+      # feature-branch builds (including feature/** above) still build and
+      # upload workflow artifacts, but must never delete or publish releases.
       - name: Remove stale dev-release assets
-        if: github.ref_type != 'tag'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -309,6 +423,7 @@ jobs:
       # stable releases to everyone and the dev channel only to users who
       # turned on "check for test updates".
       - name: Publish build to GitHub Releases
+        if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}

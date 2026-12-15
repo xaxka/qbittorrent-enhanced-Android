@@ -1,5 +1,6 @@
 package io.github.xixka.qbittorrent.ui.search
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
@@ -244,8 +245,9 @@ class SearchResultFragment : Fragment() {
         searchRunning = true
         syncRunningState()
         lifecycleScope.launch {
+            val appContext = requireContext().applicationContext
             val start = runCatching {
-                ServiceLocator.repository(requireContext()).searchStart(pattern, category, plugins)
+                ServiceLocator.repository(appContext).searchStart(pattern, category, plugins)
             }
             start
                 .onSuccess { response ->
@@ -255,10 +257,11 @@ class SearchResultFragment : Fragment() {
                 .onFailure { e ->
                     // qBC parity: the start failure surfaces as a SNACKBAR
                     // only — no dialog, no in-page explainer text; polling
-                    // simply never starts
+                    // simply never starts. Runtime / plugin failures get a
+                    // localized, actionable message.
                     searchRunning = false
                     syncRunningState()
-                    snackbar(e.message ?: getString(R.string.search_start_failed))
+                    snackbar(e.searchFailureMessage(appContext, R.string.search_start_failed))
                 }
         }
     }
@@ -268,10 +271,10 @@ class SearchResultFragment : Fragment() {
      * count bar and hide the progress line once the engine reports
      * "Stopped". Returns the error when the fetch failed (null = ok).
      */
-    private suspend fun fetchResults(): Throwable? {
+    private suspend fun fetchResults(appContext: Context): Throwable? {
         val b = _binding ?: return null
         val response = runCatching {
-            ServiceLocator.repository(requireContext()).searchResults(searchId)
+            ServiceLocator.repository(appContext).searchResults(searchId)
         }
         response.exceptionOrNull()?.let { return it }
         val results = response.getOrThrow()
@@ -292,12 +295,13 @@ class SearchResultFragment : Fragment() {
     private fun pollResults() {
         if (searchId < 0) return
         searchJob?.cancel()
+        val appContext = requireContext().applicationContext
         searchJob = lifecycleScope.launch {
             // pull-to-refresh on a STOPPED (or failed) search still does one
             // updateResults pass — qBC's refresh() always fetches; only the
             // background loop below depends on the search still running
             if (!searchRunning) {
-                fetchResults()
+                fetchResults(appContext)
                 _binding?.swipeRefresh?.isRefreshing = false
                 return@launch
             }
@@ -310,7 +314,7 @@ class SearchResultFragment : Fragment() {
                 if (_binding == null) break // view already torn down
                 // poll only while the activity is started: no background traffic
                 val error = if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    fetchResults()
+                    fetchResults(appContext)
                 } else {
                     null
                 }
@@ -318,7 +322,7 @@ class SearchResultFragment : Fragment() {
                 if (error != null) {
                     searchRunning = false
                     syncRunningState()
-                    snackbar(error.message ?: getString(R.string.search_start_failed))
+                    snackbar(error.searchFailureMessage(appContext, R.string.search_start_failed))
                     break
                 }
                 if (!searchRunning) break
@@ -334,17 +338,22 @@ class SearchResultFragment : Fragment() {
         if (!searchRunning) return
         val id = searchId
         lifecycleScope.launch {
+            val appContext = requireContext().applicationContext
             val stopped = runCatching {
-                ServiceLocator.repository(requireContext()).searchStop(id)
+                ServiceLocator.repository(appContext).searchStop(id)
             }
             if (stopped.isSuccess) {
                 snackbar(R.string.search_result_stop_done)
                 searchRunning = false
                 syncRunningState()
-                fetchResults()
+                fetchResults(appContext)
                 _binding?.swipeRefresh?.isRefreshing = false
             } else {
-                snackbar(stopped.exceptionOrNull()?.message ?: getString(R.string.search_start_failed))
+                snackbar(
+                    stopped.exceptionOrNull()
+                        ?.searchFailureMessage(appContext, R.string.search_start_failed)
+                        ?: getString(R.string.search_start_failed),
+                )
             }
         }
     }

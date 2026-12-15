@@ -1021,6 +1021,31 @@
     <string name="search_size_unit_tib">TiB</string>
     <string name="search_size_unit_pib">PiB</string>
     <string name="search_size_unit_eib">EiB</string>
+
+    <!-- Bundled Python runtime (search engine) -->
+    <string name="python_runtime_title">Python 运行时</string>
+    <string name="python_runtime_status_ready">就绪（Python %1$s）</string>
+    <string name="python_runtime_status_ready_generic">就绪</string>
+    <string name="python_runtime_status_missing">缺失</string>
+    <string name="python_runtime_status_failed">自检失败</string>
+    <string name="python_runtime_status_testing">正在检查…</string>
+    <string name="python_runtime_status_unknown">尚未检查</string>
+    <string name="python_runtime_value_unknown">不可用</string>
+    <string name="python_runtime_detail_status">状态：%1$s</string>
+    <string name="python_runtime_detail_interpreter">解释器：%1$s</string>
+    <string name="python_runtime_detail_version">版本：%1$s</string>
+    <string name="python_runtime_detail_stdlib">标准库：%1$s（%2$s）</string>
+    <string name="python_runtime_detail_stdlib_missing">标准库：%1$s（缺失）</string>
+    <string name="python_runtime_detail_selftest">自检：%1$s</string>
+    <string name="python_runtime_detail_output">输出：\n%1$s</string>
+    <string name="python_runtime_selftest_passed">通过</string>
+    <string name="python_runtime_selftest_failed">失败</string>
+    <string name="python_runtime_selftest_not_run">未运行</string>
+    <string name="python_runtime_banner_missing">内置 Python 运行时缺失，搜索插件无法运行。请重新安装应用以恢复。</string>
+    <string name="python_runtime_banner_failed">内置 Python 运行时自检失败，搜索插件可能无法工作。请重新安装应用，或打开“设置 → Python 运行时”查看诊断信息。</string>
+    <string name="search_error_python_runtime">搜索需要内置 Python 运行时，但它缺失或已损坏。请重新安装应用以恢复搜索插件。</string>
+    <string name="search_error_plugin_not_supported">当前 qBittorrent 搜索引擎不支持该插件。请尝试官方插件，或更新应用。</string>
+    <string name="search_error_server">搜索引擎拒绝了请求。请重试，或查看引擎日志了解详情。</string>
     <string name="qbt_section_deleting">删除种子时</string>
     <string name="qbt_remove_option_trash">尽可能将文件移入回收站</string>
     <string name="qbt_remove_option_delete">永久删除文件</string>

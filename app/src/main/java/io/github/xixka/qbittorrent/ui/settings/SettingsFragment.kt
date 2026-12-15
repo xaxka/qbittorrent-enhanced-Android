@@ -23,9 +23,11 @@ import io.github.xixka.qbittorrent.R
 import io.github.xixka.qbittorrent.data.ServerConfig
 import io.github.xixka.qbittorrent.data.ServiceLocator
 import io.github.xixka.qbittorrent.databinding.FragmentSettingsListBinding
+import io.github.xixka.qbittorrent.qbt.PythonRuntime
 import io.github.xixka.qbittorrent.ui.main.MainActivity
 import io.github.xixka.qbittorrent.ui.qbsettings.QBSettingsFragment
 import io.github.xixka.qbittorrent.ui.log.LogFragment
+import io.github.xixka.qbittorrent.util.Format
 import io.github.xixka.qbittorrent.util.LocaleUtils
 import io.github.xixka.qbittorrent.util.ThemeUtils
 import io.github.xixka.qbittorrent.util.UpdateChecker
@@ -49,6 +51,9 @@ class SettingsFragment : Fragment() {
     private lateinit var adapter: SettingsRowAdapter
 
     private val rows = mutableListOf<Any>()
+
+    /** Prevents stacking duplicate diagnostic dialogs while the self-test runs. */
+    private var pythonDetailLoading = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -159,6 +164,12 @@ class SettingsFragment : Fragment() {
         // user and only surfaces a retry prompt if it fails to start.
 
         rows += Header(R.string.settings_about)
+        rows += Item(
+            id = ID_PYTHON_RUNTIME,
+            icon = R.drawable.ic_computer_24px,
+            title = getString(R.string.python_runtime_title),
+            summary = pythonRuntimeStatusText(PythonRuntime.snapshot(requireContext())),
+        )
         // One merged row: the version shows as the summary, tapping opens
         // the About dialog (the two rows were redundant duplicates).
         rows += Item(
@@ -217,6 +228,8 @@ class SettingsFragment : Fragment() {
             ID_WEBUI_ACCESS -> showWebuiAccessDialog()
 
             ID_CHECK_UPDATE -> checkUpdate()
+
+            ID_PYTHON_RUNTIME -> showPythonRuntimeDialog()
 
             ID_ABOUT -> showAboutDialog()
         }
@@ -355,6 +368,72 @@ class SettingsFragment : Fragment() {
             .show()
     }
 
+    // ---------------- Python runtime diagnostics ----------------
+
+    private fun pythonRuntimeStatusText(snapshot: PythonRuntime.Snapshot): String =
+        when (snapshot.status) {
+            PythonRuntime.Status.AVAILABLE ->
+                snapshot.version?.let {
+                    getString(R.string.python_runtime_status_ready, it)
+                } ?: getString(R.string.python_runtime_status_ready_generic)
+            PythonRuntime.Status.MISSING -> getString(R.string.python_runtime_status_missing)
+            PythonRuntime.Status.FAILED -> getString(R.string.python_runtime_status_failed)
+            PythonRuntime.Status.TESTING -> getString(R.string.python_runtime_status_testing)
+            PythonRuntime.Status.UNKNOWN -> getString(R.string.python_runtime_status_unknown)
+        }
+
+    /**
+     * Runs (or reuses) the once-per-process self-test, then opens the detail
+     * dialog. The row summary is refreshed with the result.
+     */
+    private fun showPythonRuntimeDialog() {
+        if (pythonDetailLoading) return
+        pythonDetailLoading = true
+        val appContext = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val snapshot = try {
+                runCatching { PythonRuntime.ensureSelfTest(appContext) }
+                    .getOrElse { PythonRuntime.snapshot(appContext) }
+            } finally {
+                pythonDetailLoading = false
+            }
+            if (!isAdded || _binding == null) return@launch
+            rebuildRows()
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.python_runtime_title)
+                .setMessage(pythonRuntimeDetail(snapshot))
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
+    }
+
+    private fun pythonRuntimeDetail(snapshot: PythonRuntime.Snapshot): String {
+        val unknown = getString(R.string.python_runtime_value_unknown)
+        val zipPath = snapshot.stdlibZipPath ?: unknown
+        val zipSize = snapshot.stdlibZipSize
+        val selfTest = when (snapshot.selfTestPassed) {
+            true -> getString(R.string.python_runtime_selftest_passed)
+            false -> getString(R.string.python_runtime_selftest_failed)
+            null -> getString(R.string.python_runtime_selftest_not_run)
+        }
+        return buildList {
+            add(getString(R.string.python_runtime_detail_status, pythonRuntimeStatusText(snapshot)))
+            add(getString(R.string.python_runtime_detail_interpreter, snapshot.interpreterPath ?: unknown))
+            add(getString(R.string.python_runtime_detail_version, snapshot.version ?: unknown))
+            add(
+                if (zipSize != null) {
+                    getString(R.string.python_runtime_detail_stdlib, zipPath, Format.size(zipSize))
+                } else {
+                    getString(R.string.python_runtime_detail_stdlib_missing, zipPath)
+                },
+            )
+            add(getString(R.string.python_runtime_detail_selftest, selfTest))
+            snapshot.selfTestOutput
+                ?.takeIf { it.isNotBlank() }
+                ?.let { add(getString(R.string.python_runtime_detail_output, it.take(DETAIL_OUTPUT_LIMIT))) }
+        }.joinToString("\n")
+    }
+
     // ---------------- adapter ----------------
 
     /** Section header row. */
@@ -459,5 +538,9 @@ class SettingsFragment : Fragment() {
         private const val ID_ABOUT = 10
         private const val ID_LOG = 12
         private const val ID_CHECK_TEST_UPDATES = 14
+        private const val ID_PYTHON_RUNTIME = 15
+
+        /** Upper bound for the self-test excerpt in the diagnostics dialog. */
+        private const val DETAIL_OUTPUT_LIMIT = 1200
     }
 }

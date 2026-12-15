@@ -143,8 +143,14 @@ class SearchFragment : Fragment() {
 
         binding.swipeRefresh.setOnRefreshListener { loadPlugins() }
 
-        // No Python-missing explainer under the plugins (removed per user
-        // request): the results screen still surfaces the 409 error state.
+        // Abnormal-only runtime banner: hidden while the bundled Python
+        // runtime is unknown/being checked/working.
+        bindPythonRuntimeBanner(
+            binding.pythonRuntimeBanner.root,
+            binding.pythonRuntimeBanner.runtimeBannerText,
+            viewLifecycleOwner,
+            requireContext(),
+        )
 
         loadPlugins()
 
@@ -166,9 +172,13 @@ class SearchFragment : Fragment() {
 
     private fun loadPlugins() {
         lifecycleScope.launch {
-            plugins = runCatching {
-                ServiceLocator.repository(requireContext()).searchPlugins()
+            val appContext = requireContext().applicationContext
+            val loaded = runCatching {
+                ServiceLocator.repository(appContext).searchPlugins()
             }.getOrDefault(emptyList())
+            // the fragment outlives its view during rotation
+            if (_binding == null) return@launch
+            plugins = loaded
             selectedPlugins.removeAll { name -> plugins.none { it.name == name } }
             pluginAdapter?.notifyDataSetChanged()
             binding.swipeRefresh.isRefreshing = false
